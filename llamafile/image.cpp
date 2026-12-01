@@ -214,7 +214,47 @@ const char *get_image_mime(ImageType type) {
 }
 
 /**
+ * Scales image dimensions to fit the terminal, preserving aspect ratio.
+ *
+ * Returns false if the image can't be drawn at all, either because its
+ * dimensions are nonsensical or because its aspect ratio is so extreme that
+ * fitting it in the box would leave nothing to draw. On success the width is
+ * at most @p max_width columns and the height is an even number between 2 and
+ * @p max_rows * 2 image rows, since half blocks draw two image rows per line
+ * of text. The floor of two means an image too wide to fill even one line of
+ * text still gets one, at the full width, rather than scaling down to nothing.
+ * The upper bound is what keeps print_image()'s buffer bounded, so all the
+ * arithmetic here is done in 64-bit: an image's dimensions are whatever the
+ * file says they are, and one-pixel-wide images a million pixels tall are both
+ * valid and decodable by our image library.
+ */
+bool image_scaled_dims(int width, int height, int max_width, int max_rows, int *xn, int *yn) {
+    if (width <= 0 || height <= 0 || max_width <= 0 || max_rows <= 0)
+        return false;
+    int64_t x = max_width;
+    int64_t y = ((int64_t)height * x) / width;
+    int64_t ycap = (int64_t)max_rows * 2;
+    if (y > ycap) {
+        // taller than we can draw, so shrink the width too rather than
+        // squashing the image into a stripe. past that, nothing is left.
+        y = ycap;
+        x = ((int64_t)width * y) / height;
+        if (x < 2)
+            return false;
+    }
+    x = MIN(MAX(x, 1), (int64_t)max_width);
+    y = MIN(MAX(y, 2), ycap);
+    *xn = (int)x;
+    *yn = (int)((y + 1) & ~1LL); // round up to even number
+    return true;
+}
+
+/**
  * Prints image to terminal.
+ *
+ * Only a preview is drawn here, and it's scaled to fit the terminal; the
+ * original bytes are what get sent to the model. @see image_scaled_dims for
+ * the bounds that keep this from allocating unbounded memory.
  */
 int print_image(int fd, const std::string_view &image, int max_width) {
 
@@ -230,16 +270,27 @@ int print_image(int fd, const std::string_view &image, int max_width) {
     struct winsize ws = {24, 80};
     tcgetwinsize(fd, &ws);
 
-    // calculate new dimensions preserving aspect ratio
-    int xn = MIN(max_width, ws.ws_col);
-    int yn = (height * xn) / width; // *2 because we use half blocks
-    yn = (yn + 1) & -2; // round up to even number
+    // calculate new dimensions preserving aspect ratio. a terminal can report
+    // any width, including zero, so it can only ever lower the cap.
+    int columns = MIN(MAX(max_width, 1), MAX((int)ws.ws_col, 1));
+    int xn, yn;
+    if (!image_scaled_dims(width, height, columns, kImageMaxRows, &xn, &yn)) {
+        stbi_image_free(img);
+        return -1;
+    }
 
-    // resize image
-    unsigned char *resized = new unsigned char[xn * yn * 3];
-    stbir_resize_uint8_srgb(img, width, height, 0, //
-                            resized, xn, yn, 0, //
-                            STBIR_RGB);
+    // resize image. stbir writes xn * yn * 3 bytes into our buffer, which
+    // image_scaled_dims keeps bounded, and we compute the size in size_t rather
+    // than int so it can't wrap. stbir returns null if it didn't fill the
+    // buffer, and we'd otherwise be printing uninitialized memory.
+    unsigned char *resized = new unsigned char[(size_t)xn * (size_t)yn * 3];
+    if (!stbir_resize_uint8_srgb(img, width, height, 0, //
+                                 resized, xn, yn, 0, //
+                                 STBIR_RGB)) {
+        stbi_image_free(img);
+        delete[] resized;
+        return -1;
+    }
     stbi_image_free(img);
 
     // convert image to string using half blocks
