@@ -29,7 +29,7 @@
 // image claims, so its buffer is always big enough.
 //
 // The dimension math is tested directly, which needs no image files; the last
-// test drives print_image() itself on PNM images synthesized in memory.
+// test drives print_image() itself on PNG images synthesized in memory.
 
 #include "image.h"
 #include "macros.h"
@@ -205,6 +205,20 @@ TEST(capped_images_keep_aspect_ratio) {
     CHECK(std::fabs(got - want) < want * 0.02, "aspect ratio kept to within 2%");
 }
 
+TEST(very_wide_images_draw_one_line) {
+    // the mirror image of the tall case is never refused: a scaled height that
+    // rounds down to zero used to draw nothing at all, and the floor of two
+    // image rows now gives such an image one line of text at the full width
+    struct { int w, h; } cases[] = {{1000, 10}, {8000, 99}, {100000, 1}, {1 << 24, 1}};
+    for (const auto &c : cases) {
+        int xn = 0, yn = 0;
+        CHECK(image_scaled_dims(c.w, c.h, 80, kImageMaxRows, &xn, &yn),
+              "a very wide image is still drawn");
+        CHECK_EQ(80, xn, "a very wide image keeps the full width");
+        CHECK_EQ(2, yn, "a very wide image gets one line of text");
+    }
+}
+
 TEST(nonsensical_inputs) {
     int xn = -1, yn = -1;
     CHECK(!image_scaled_dims(0, 100, 80, kImageMaxRows, &xn, &yn), "width 0");
@@ -328,6 +342,7 @@ TEST(print_image_end_to_end) {
     // falls back to its 80-column default and these are the 80-column cases
     CHECK_EQ(-1, print_image(fd, tall, 80), "print_image refuses 1x223697");
     CHECK(print_image(fd, small, 80) > 0, "print_image draws a 320x240 image");
+    CHECK(print_image(fd, make_image(1000, 10), 80) > 0, "print_image draws a 1000x10 image");
     close(fd);
 }
 

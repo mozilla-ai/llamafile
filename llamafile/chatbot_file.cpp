@@ -73,10 +73,11 @@ void on_upload(const std::vector<std::string> &args) {
         }
         // Only a preview is drawn; the original bytes are what get sent to
         // the model below. print_image() won't draw an image whose aspect
-        // ratio is too extreme to fit the terminal.
+        // ratio is too extreme to fit the terminal, and it reports that the
+        // same way as a failed resize or write, so the cause is a guess.
         if (print_image(1, content, 80) < 0)
-            err("%s: image not drawn (too tall or narrow for this terminal),"
-                " it will still be sent to the model",
+            err("%s: no preview drawn (the image may be too tall or narrow for"
+                " this terminal), it will still be sent to the model",
                 path);
         convert_image_to_uri(&markdown, content);
     } else {

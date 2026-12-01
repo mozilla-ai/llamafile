@@ -221,7 +221,9 @@ const char *get_image_mime(ImageType type) {
  * fitting it in the box would leave nothing to draw. On success the width is
  * at most @p max_width columns and the height is an even number between 2 and
  * @p max_rows * 2 image rows, since half blocks draw two image rows per line
- * of text. That bound is what keeps print_image()'s buffer bounded, so all the
+ * of text. The floor of two means an image too wide to fill even one line of
+ * text still gets one, at the full width, rather than scaling down to nothing.
+ * The upper bound is what keeps print_image()'s buffer bounded, so all the
  * arithmetic here is done in 64-bit: an image's dimensions are whatever the
  * file says they are, and one-pixel-wide images a million pixels tall are both
  * valid and decodable by our image library.
