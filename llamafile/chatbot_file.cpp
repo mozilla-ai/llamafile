@@ -71,7 +71,13 @@ void on_upload(const std::vector<std::string> &args) {
             err("%s: need --mmproj model to process images", path);
             return;
         }
-        print_image(1, content, 80);
+        // Only a preview is drawn; the original bytes are what get sent to
+        // the model below. print_image() won't draw an image whose aspect
+        // ratio is too extreme to fit the terminal.
+        if (print_image(1, content, 80) < 0)
+            err("%s: image not drawn (too tall or narrow for this terminal),"
+                " it will still be sent to the model",
+                path);
         convert_image_to_uri(&markdown, content);
     } else {
         if (has_binary(content)) {

@@ -50,6 +50,33 @@ o/$(MODE)/tests/extract_data_uris_test: \
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 # ==============================================================================
+# Test: print_image_test (uploaded image preview memory bounds)
+# ==============================================================================
+#
+# print_image() scaled an uploaded image to the terminal with no cap on the
+# height and computed the destination size in int, so a valid PNG one pixel wide
+# and 223,697 pixels tall wrapped 80 * 17,895,760 * 3 down to 15,104 bytes and
+# the resize library wrote the full 4.29 GB past that buffer. Asserts the
+# destination stays bounded for any dimensions an image claims. Links the same
+# objects extract_data_uris_test needs for image.o.
+
+PRINT_IMAGE_TEST_DEPS := \
+	o/$(MODE)/llamafile/image.o \
+	o/$(MODE)/llamafile/xterm.o \
+	o/$(MODE)/llamafile/string.o \
+	o/$(MODE)/third_party/stb/stb.a
+
+o/$(MODE)/tests/print_image_test.o: tests/print_image_test.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) $(TESTS_CPPFLAGS) -c -o $@ $<
+
+o/$(MODE)/tests/print_image_test: \
+		o/$(MODE)/tests/print_image_test.o \
+		$(PRINT_IMAGE_TEST_DEPS)
+	@mkdir -p $(@D)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+# ==============================================================================
 # Test: fa_helpers_test (issue #975 numerical equivalence)
 # ==============================================================================
 #
@@ -205,5 +232,6 @@ o/$(MODE)/tests: \
 	o/$(MODE)/tests/extract_data_uris_test.runs \
 	o/$(MODE)/tests/fa_helpers_test.runs \
 	o/$(MODE)/tests/gpu_backend_test.runs \
+	o/$(MODE)/tests/print_image_test.runs \
 	o/$(MODE)/tests/sandbox_test.runs \
 	o/$(MODE)/tests/transcribefile_smoke.runs

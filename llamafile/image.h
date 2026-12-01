@@ -50,7 +50,21 @@ enum ImageType {
 ImageType get_image_type(const std::string_view &);
 bool is_image(const std::string_view &);
 const char *get_image_mime(ImageType);
+
+/**
+ * Maximum number of lines of terminal print_image() will draw.
+ *
+ * Half blocks draw two lines of image pixels per line of text, so this caps
+ * the height of the scaled image at kImageMaxRows * 2 pixels. Along with the
+ * width cap of max_width columns, that bounds print_image()'s memory for any
+ * image an attacker can hand us: images exist whose aspect ratio is so extreme
+ * that scaling them to the terminal would otherwise need gigabytes, or wrap a
+ * 32-bit size computation and write far past a small buffer.
+ */
+inline constexpr int kImageMaxRows = 200;
+
 int print_image(int, const std::string_view &, int);
+bool image_scaled_dims(int, int, int, int, int *, int *);
 void convert_image_to_uri(std::string *, const std::string_view &);
 
 } // namespace lf
