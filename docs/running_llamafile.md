@@ -34,7 +34,7 @@ a multimodal model (Qwen3.5, Ministral3, llava1.6 are all good candidates):
 
 ```sh
 llamafile -ngl 9999 --temp 0 \
-  --cli
+  --cli \
   --image ~/Pictures/lemurs.jpg \
   -m llava-v1.6-mistral-7b.Q4_K_M.gguf \
   --mmproj mmproj-model-f16.gguf \
@@ -46,7 +46,7 @@ Alternatively, you can use a pre-bundled llamafile:
 
 ```sh
 ./Ministral-3-3B-Instruct-2512-Q4_K_M.llamafile -ngl 9999 \
-  --cli
+  --cli \
   --image ~/Pictures/lemurs.jpg \
   -p 'Describe this picture'
 ```
@@ -102,8 +102,8 @@ large enough (but still fits your memory). For instance:
 ```sh
   ./gpt-oss-20b-mxfp4.llamafile \
   --server \
-  --host 0.0.0.0
-  --jinja
+  --host 0.0.0.0 \
+  --jinja \
   --ctx-size 64000
 ```
 
