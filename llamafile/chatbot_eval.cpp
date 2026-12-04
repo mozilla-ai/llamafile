@@ -108,6 +108,8 @@ static bool eval_chat_text(std::string_view text, bool parse_special) {
     llama_memory_clear(mem, true);
     g_history.clear();
     if (!eval_tokens(std::move(original))) {
+        llama_memory_clear(mem, true);
+        g_history.clear();
         invalidate_chat_positions(0);
         err("error: failed to restore the previous context");
     }
