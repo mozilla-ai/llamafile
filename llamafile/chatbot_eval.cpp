@@ -26,6 +26,7 @@
 #include "image.h"
 #include "llama.h"  // llamafile wrapper
 #include "string.h"
+#include <algorithm>
 #include <cassert>
 #include <string>
 #include <vector>
@@ -68,6 +69,51 @@ bool eval_token(int id) {
 
 bool eval_plain_text(const std::string &str, bool add_special, bool parse_special) {
     return eval_tokens(llamafile_tokenize(g_model, str, add_special, parse_special));
+}
+
+// Some templates remove reasoning from earlier turns once a new user message
+// arrives. Keep the matching KV prefix and decode the changed text after it.
+static bool eval_chat_text(std::string_view text, bool parse_special) {
+    const llama_vocab *vocab = llama_model_get_vocab(g_model);
+    auto tokens = llamafile_tokenize(g_model, text, false, parse_special);
+    if (llama_vocab_get_add_bos(vocab) && (tokens.empty() || tokens.front() != llama_vocab_bos(vocab)))
+        tokens.insert(tokens.begin(), llama_vocab_bos(vocab));
+    if (tokens.size() > llama_n_ctx(g_ctx))
+        return out_of_context(int(tokens.size()) - tokens_used());
+
+    int prefix = std::mismatch(g_history.begin(), g_history.end(), tokens.begin(), tokens.end()).first
+        - g_history.begin();
+    // Sampling needs the logits at the end of this prompt, including when the
+    // template produces a strict prefix of the previous context.
+    if (prefix && size_t(prefix) == tokens.size())
+        --prefix;
+    llama_memory_t mem = llama_get_memory(g_ctx);
+    if (prefix < tokens_used() && !llama_memory_seq_rm(mem, 0, prefix, -1)) {
+        prefix = 0;
+        if (!llama_memory_seq_rm(mem, 0, 0, -1))
+            return false;
+    }
+    std::vector<int> previous(g_history.begin() + prefix, g_history.end());
+    g_history.resize(prefix);
+    tokens.erase(tokens.begin(), tokens.begin() + prefix);
+    if (eval_tokens(std::move(tokens))) {
+        if (!previous.empty())
+            invalidate_chat_positions(prefix);
+        return true;
+    }
+    // A failed decode can leave part of a batch in memory. Rebuild the old
+    // context, including for recurrent models that cannot rewind a suffix.
+    std::vector<int> original(g_history.begin(), g_history.begin() + prefix);
+    original.insert(original.end(), previous.begin(), previous.end());
+    llama_memory_clear(mem, true);
+    g_history.clear();
+    if (!eval_tokens(std::move(original))) {
+        llama_memory_clear(mem, true);
+        g_history.clear();
+        invalidate_chat_positions(0);
+        err("error: failed to restore the previous context");
+    }
+    return false;
 }
 
 // Helper to evaluate chunks from mtmd_tokenize and update g_history.
@@ -149,12 +195,14 @@ static bool eval_mtmd_chunks(mtmd_input_chunks *chunks) {
 // Evaluate a string that may contain embedded data URIs for images.
 // Images are processed using the mtmd API which requires tokenizing
 // text and images together.
-bool eval_string(std::string_view s, bool add_special, bool parse_special) {
+bool eval_string(std::string_view s, bool add_special, bool parse_special, bool full_chat_prompt) {
     // Extract data URIs from the input
     DataUriExtraction extraction = extract_data_uris(s, mtmd_default_marker());
 
     // If no images found, just evaluate as plain text
     if (extraction.images.empty()) {
+        if (full_chat_prompt && !g_mtmd)
+            return eval_chat_text(s, parse_special);
         return eval_plain_text(std::string(s), add_special, parse_special);
     }
 

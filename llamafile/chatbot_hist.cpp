@@ -33,8 +33,14 @@ namespace chatbot {
 bool g_manual_mode;
 enum Role g_role = ROLE_USER;
 std::vector<common_chat_msg> g_messages;  // chat message history
-std::vector<int> g_stack;
-std::vector<int> g_undo;
+struct Checkpoint {
+    int tokens;
+    size_t messages;
+    Role role;
+    bool cached = true;
+};
+static std::vector<Checkpoint> g_stack;
+static std::vector<Checkpoint> g_undo;
 std::vector<int> g_history;
 
 const char *get_role_name(enum Role role) {
@@ -145,8 +151,9 @@ std::string describe_position(int pos) {
     return description;
 }
 
-static void fix_stack(std::vector<int> *stack) {
-    while (!stack->empty() && stack->back() > tokens_used())
+static void fix_stack(std::vector<Checkpoint> *stack) {
+    while (!stack->empty() && (stack->back().messages > g_messages.size() ||
+                               (stack->back().cached && stack->back().tokens > tokens_used())))
         stack->pop_back();
 }
 
@@ -155,70 +162,134 @@ void fix_stacks(void) {
     fix_stack(&g_stack);
 }
 
-static std::vector<int> adjust_stack(int erase_begin, int erase_end,
-                                     const std::vector<int> &stack) {
-    std::vector<int> builder;
-    for (int pos : stack) {
-        if (erase_begin <= pos && pos < erase_end)
-            continue;
-        if (pos >= erase_end)
-            pos -= erase_end - erase_begin;
-        builder.push_back(pos);
-    }
-    return builder;
+void invalidate_chat_positions(int prefix) {
+    for (auto *stack : {&g_undo, &g_stack})
+        for (auto &point : *stack)
+            if (point.tokens > prefix)
+                point.cached = false;
 }
 
-void adjust_stacks(int erase_begin, int erase_end) {
-    g_undo = adjust_stack(erase_begin, erase_end, g_undo);
-    g_stack = adjust_stack(erase_begin, erase_end, g_stack);
+static std::string describe_checkpoint(const Checkpoint &point) {
+    if (point.cached)
+        return describe_position(point.tokens);
+    return std::to_string(point.messages) + " chat messages";
+}
+
+static bool restore(const Checkpoint &point) {
+    if (point.cached) {
+        if (!rewind(point.tokens))
+            return false;
+        g_messages.resize(point.messages);
+    } else {
+        std::vector<common_chat_msg> messages(g_messages.begin(), g_messages.begin() + point.messages);
+        if (!restore_chat_messages(messages))
+            return false;
+        g_messages = std::move(messages);
+    }
+    g_role = g_manual_mode ? point.role : ROLE_USER;
+    return true;
 }
 
 void record_undo(void) {
-    if (g_undo.empty() || g_undo.back() != tokens_used())
-        g_undo.push_back(tokens_used());
+    if (g_undo.empty() || !g_undo.back().cached || g_undo.back().tokens != tokens_used())
+        g_undo.push_back({tokens_used(), g_messages.size(), g_role});
+    else {
+        g_undo.back().messages = g_messages.size();
+        g_undo.back().role = g_role;
+    }
 }
 
 void on_undo(const std::vector<std::string> &args) {
-    while (!g_undo.empty() && g_undo.back() == tokens_used())
+    while (!g_undo.empty() && g_undo.back().cached && g_undo.back().tokens == tokens_used())
         g_undo.pop_back();
     if (g_undo.empty()) {
         err("error: no further undo actions possible");
         return;
     }
     printf(FAINT "restoring conversation to: %s" RESET "\n",
-           describe_position(g_undo.back()).c_str());
-    rewind(g_undo.back());
+           describe_checkpoint(g_undo.back()).c_str());
+    if (!restore(g_undo.back()))
+        return;
     g_undo.pop_back();
     fix_stacks();
 }
 
 void on_forget(const std::vector<std::string> &args) {
-    if (g_undo.size() < 2) {
+    bool text_chat = !g_mtmd && !is_base_model();
+    if (!text_chat && g_undo.size() < 2) {
         err("error: nothing left to forget");
         return;
     }
-    int erase_count;
-    int erase_begin = g_undo[1];
-    int erase_end = g_undo.size() > 2 ? g_undo[2] : tokens_used();
-    if (!(erase_count = erase_end - erase_begin)) {
+    Checkpoint begin{0, 0, ROLE_USER};
+    Checkpoint end{tokens_used(), g_messages.size(), g_role};
+    if (text_chat) {
+        // Keep the system prefix and remove the oldest exchange, as in the API backend.
+        while (begin.messages < g_messages.size() && g_messages[begin.messages].role == "system")
+            ++begin.messages;
+        end.messages = begin.messages;
+        if (end.messages < g_messages.size())
+            ++end.messages;
+        if (end.messages < g_messages.size() && g_messages[end.messages].role == "assistant")
+            ++end.messages;
+    } else {
+        begin = g_undo[1];
+        if (g_undo.size() > 2)
+            end = g_undo[2];
+    }
+    bool cached = !text_chat && begin.cached && end.cached;
+    if (cached ? end.tokens == begin.tokens : end.messages == begin.messages) {
         err("error: nothing left to forget");
         return;
     }
-    printf(FAINT "forgetting: %s" RESET "\n", describe_erasure(erase_begin, erase_end).c_str());
-    llama_memory_t mem = llama_get_memory(g_ctx);
-    llama_memory_seq_rm(mem, 0, erase_begin, erase_end);
-    llama_memory_seq_add(mem, 0, erase_end, -1, -erase_count);
-    g_history.erase(g_history.begin() + erase_begin, //
-                    g_history.begin() + erase_end);
-    adjust_stacks(erase_begin, erase_end);
+    auto messages = g_messages;
+    messages.erase(messages.begin() + begin.messages, messages.begin() + end.messages);
+    if (cached) {
+        printf(FAINT "forgetting: %s" RESET "\n", describe_erasure(begin.tokens, end.tokens).c_str());
+        llama_memory_t mem = llama_get_memory(g_ctx);
+        llama_memory_seq_rm(mem, 0, begin.tokens, end.tokens);
+        llama_memory_seq_add(mem, 0, end.tokens, -1, begin.tokens - end.tokens);
+        g_history.erase(g_history.begin() + begin.tokens, g_history.begin() + end.tokens);
+    } else {
+        if (!restore_chat_messages(messages))
+            return;
+        printf(FAINT "oldest exchange forgotten (%zu messages remaining)" RESET "\n", messages.size());
+    }
+    g_messages = std::move(messages);
+    for (auto *stack : {&g_undo, &g_stack}) {
+        std::erase_if(*stack, [&](const Checkpoint &point) {
+            if (cached && point.cached)
+                return begin.tokens <= point.tokens && point.tokens < end.tokens;
+            return begin.messages <= point.messages && point.messages < end.messages;
+        });
+        for (auto &point : *stack) {
+            if (point.messages >= end.messages)
+                point.messages -= end.messages - begin.messages;
+            if (text_chat && point.messages >= begin.messages)
+                point.cached = false;
+            if (cached && point.cached && point.tokens >= end.tokens)
+                point.tokens -= end.tokens - begin.tokens;
+        }
+    }
     fix_stacks();
 }
 
-void rewind(int pos) {
+bool rewind(int pos) {
     assert(pos <= tokens_used());
     llama_memory_t mem = llama_get_memory(g_ctx);
-    llama_memory_seq_rm(mem, 0, pos, -1);
+    if (!llama_memory_seq_rm(mem, 0, pos, -1)) {
+        if (g_mtmd)
+            return false;
+        std::vector<int> retained(g_history.begin(), g_history.begin() + pos);
+        llama_memory_clear(mem, true);
+        g_history.clear();
+        if (!eval_tokens(std::move(retained))) {
+            invalidate_chat_positions(0);
+            return false;
+        }
+        return true;
+    }
     g_history.resize(pos);
+    return true;
 }
 
 void on_manual(const std::vector<std::string> &args) {
@@ -250,20 +321,27 @@ void on_context(const std::vector<std::string> &args) {
 }
 
 void on_clear(const std::vector<std::string> &args) {
-    rewind(0);
+    if (!rewind(0))
+        return;
     g_messages.clear();
+    g_role = ROLE_USER;
     g_pending_file_content.clear();
     g_stack.clear();
-    fix_stacks();
+    g_undo.clear();
 }
 
 void print_stack(void) {
-    for (size_t i = g_stack.size(); i--;)
-        printf("%12d " FAINT "(%s)" RESET "\n", g_stack[i], describe_position(g_stack[i]).c_str());
+    for (size_t i = g_stack.size(); i--;) {
+        const auto &point = g_stack[i];
+        if (point.cached)
+            printf("%12d " FAINT "(%s)" RESET "\n", point.tokens, describe_position(point.tokens).c_str());
+        else
+            printf("%12s " FAINT "(%s)" RESET "\n", "-", describe_checkpoint(point).c_str());
+    }
 }
 
 void on_push(const std::vector<std::string> &args) {
-    g_stack.push_back(tokens_used());
+    g_stack.push_back({tokens_used(), g_messages.size(), g_role});
     print_stack();
 }
 
@@ -272,9 +350,10 @@ void on_pop(const std::vector<std::string> &args) {
         err("error: context length stack is empty");
         return;
     }
-    printf(BOLD "%12d" RESET " restored " FAINT "(%s)" RESET "\n", g_stack.back(),
-           describe_position(g_stack.back()).c_str());
-    rewind(g_stack.back());
+    if (!restore(g_stack.back()))
+        return;
+    printf(BOLD "%12d" RESET " restored " FAINT "(%s)" RESET "\n", tokens_used(),
+           describe_position(tokens_used()).c_str());
     g_stack.pop_back();
     fix_stacks();
     print_stack();
