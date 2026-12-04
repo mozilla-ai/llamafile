@@ -261,14 +261,17 @@ void repl(ChatBackend &backend) {
 
         // Direct backend: format and eval the prompt ourselves
         if (backend.supports_manual_mode()) {
+            const bool base_model = is_base_model();
             std::string msg;
-            if (is_base_model()) {
+            if (base_model) {
                 msg = user_content;
             } else {
                 msg = apply_chat_template_with_thinking(g_messages, &user_msg, add_assi);
             }
-            if (!eval_string(msg, DONT_ADD_SPECIAL, PARSE_SPECIAL, !is_base_model())) {
-                if (tokens_used() > tokens_before)
+            if (!eval_string(msg, DONT_ADD_SPECIAL, PARSE_SPECIAL, !base_model)) {
+                // Text chat restores its own context. The other paths may have
+                // decoded part of a batch before recording any tokens.
+                if (base_model || g_mtmd)
                     rewind(tokens_before);
                 free(line);
                 continue;
