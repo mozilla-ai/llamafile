@@ -89,7 +89,9 @@ int cli_main(int argc, char **argv);
 // Backend factories
 std::unique_ptr<ChatBackend> create_direct_backend();
 std::unique_ptr<ChatBackend> create_api_backend(const std::string &server_url);
-bool eval_string(std::string_view, bool, bool);
+bool eval_string(std::string_view, bool, bool, bool full_chat_prompt = false);
+bool restore_chat_messages(const std::vector<common_chat_msg> &);
+void invalidate_chat_positions(int);
 DataUriExtraction extract_data_uris(std::string_view, const char *marker);
 bool eval_token(int);
 bool eval_tokens(std::vector<int>);
@@ -103,7 +105,6 @@ enum Role cycle_role(enum Role);
 enum Role get_next_role(enum Role);
 int tokens_used(void);
 std::string token_to_piece(const llama_context *, int, bool);
-void adjust_stacks(int, int);
 void clear_ephemeral(void);
 void ensure_newline();
 void err(const char *, ...);
@@ -135,7 +136,7 @@ bool print_stats_core(int prompt_n, double prompt_ms, int gen_n, double gen_ms,
                       int gen_rate_n, double total_ms);
 void record_undo(void);
 void repl(ChatBackend &backend);
-void rewind(int);
+bool rewind(int);
 
 } // namespace chatbot
 } // namespace lf
