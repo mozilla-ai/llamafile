@@ -286,6 +286,12 @@ void gpu_backend_register(GpuBackend *b) {
 #define GPU_PROBE_EXIT_LOAD_FAILED 254
 #define GPU_PROBE_EXIT_CRASHED 255
 
+static bool g_probe_child;
+
+bool gpu_backend_is_probe_child(void) {
+    return g_probe_child;
+}
+
 static void gpu_probe_child_crash(int sig) {
     (void)sig;
     _Exit(GPU_PROBE_EXIT_CRASHED);
@@ -300,6 +306,9 @@ __attribute__((constructor)) static void gpu_probe_child(void) {
     const char *sym = getenv(GPU_PROBE_ENV_SYM);
     if (!dso || !sym || !*dso || !*sym)
         return;
+
+    // Every exit from here on carries a result for the parent's waitpid().
+    g_probe_child = true;
 
     // Convert any crash during driver init into a clean exit code. We never
     // resume after the fault (unlike gpu_run_guarded), so there is no unwind and

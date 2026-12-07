@@ -117,6 +117,11 @@ bool gpu_backend_probe(GpuBackend *b);
 // (it needs b->lib_path).
 bool gpu_backend_probe_oop(GpuBackend *b);
 
+// True in the child that gpu_backend_probe_oop() spawns, from the moment it
+// starts probing. Its exit code reaches the parent through waitpid(), so
+// exit_status.c leaves that code as Cosmopolitan encodes it.
+bool gpu_backend_is_probe_child(void);
+
 // Call backend_reg() and, if it returns a registry, hand it to
 // ggml_backend_register(), logging "<name> backend registered with GGML". Safe
 // to call only after gpu_backend_probe() returned true.
