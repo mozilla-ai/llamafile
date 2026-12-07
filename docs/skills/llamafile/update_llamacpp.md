@@ -286,6 +286,16 @@ to surface during your testing:
     covers any new **subdir** / non-globbed path, and mirror anything explicit
     into `build-functions.sh`, `cuda.sh`/`.bat`, `rocm.sh`/`.bat`,
     `vulkan.sh`/`.bat`, and the Metal runtime-compile bundle.
+    Flash attention is the one CMake-generated piece: `fattn.cu` tests a
+    `GGML_CUDA_FA_<K>_<V>` macro for **every** K/V type pair, which upstream's
+    `ggml_cuda_fattn_instances()` in `ggml/cmake/common.cmake` defines from its
+    `FA_TYPES` list and the `GGML_CUDA_FA_QUANTS` default in
+    `ggml/CMakeLists.txt`. Compare both with `FA_TYPES` /
+    `FA_DEFAULT_COMBINATIONS` in `build-functions.sh` and the `FA_TYPES` /
+    `FA_COMBINATIONS` / fattn-vec file lists in `cuda.bat`,
+    `cuda_parallel.bat`, `rocm.bat` and `rocm_parallel.bat` (v1.1.1 added
+    `f8_e4m3`; a missing type is `identifier "GGML_CUDA_FA_..." is undefined`).
+    Build at least `cuda.sh` on a Linux box before calling a sync done.
   - **`fetch-ui-assets.sh` ↔ `scripts/ui-assets.cmake`** — fetch's
     `ui_missing_assets` must mirror upstream's `ui_missing_assets` /
     `ui_validate_assets` (upstream's `tools/ui/embed.cpp` is gone since b11100;
