@@ -95,7 +95,6 @@ if not exist "%HIPCC%" (
 
 :: -------- AMD GPU architecture targets --------
 :: gfx906:  Vega 20 (Radeon VII, MI50)
-:: gfx942:  CDNA3 (AMD Instinct MI300X/MI300A)
 :: gfx1030: RDNA2 (RX 6900 XT, RX 6800 series)
 :: gfx1031: RDNA2 (RX 6700 series)
 :: gfx1032: RDNA2 (RX 6600 series)
@@ -103,14 +102,16 @@ if not exist "%HIPCC%" (
 :: gfx1101: RDNA3 (RX 7800 series)
 :: gfx1102: RDNA3 (RX 7600 series)
 :: gfx1103: RDNA3 (RX 7000 mobile)
+:: gfx942 (CDNA3, Instinct MI300) is left out on Windows, though rocm.sh builds it:
+:: the Windows HIP SDK supports Radeon GPUs only, and ROCm 7.1's clang crashes
+:: compiling gated-delta-net-mma.cu for it (the CDNA path of llama.cpp #31327).
 :: ARCH_FLAGS can be overridden via the OFFLOAD_ARCH env var, e.g.
-::   set "OFFLOAD_ARCH=--offload-arch=gfx942" ^& llamafile\rocm.bat  (single-arch fast build)
+::   set "OFFLOAD_ARCH=--offload-arch=gfx1100" ^& llamafile\rocm.bat  (single-arch fast build)
 if defined OFFLOAD_ARCH (
     set "ARCH_FLAGS=%OFFLOAD_ARCH%"
 ) else (
     set "ARCH_FLAGS="
     set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx906"
-    set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx942"
     set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx1030"
     set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx1031"
     set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx1032"
