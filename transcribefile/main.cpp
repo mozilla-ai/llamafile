@@ -66,9 +66,8 @@ static void print_wrapper_help(void) {
             "  --verbose             show GPU loader and backend logging\n"
             "                        (suppressed by default)\n"
             "transcribefile notes:\n"
-            "  GPU backends wired up in this build: metal (macOS on Apple\n"
-            "  Silicon; used by --backend auto/metal, first run compiles\n"
-            "  ggml-metal.dylib and caches it under ~/.transcribefile).\n"
+            "  No GPU backend in this build: runs on CPU. Metal is disabled\n"
+            "  until transcribe.cpp's ggml matches llamafile's again;\n"
             "  vulkan and cuda are not available yet.\n"
             "  Default arguments are read from .args in the executable's zip\n"
             "  store (one per line), so models can be bundled with zipalign.\n");
@@ -101,7 +100,23 @@ static void print_wrapper_help(void) {
 // does (e.g. which ops it may over-allocate). Temporary patches in
 // transcribe.cpp.patches align the two (see its README.md); when either
 // submodule is bumped, re-check the two trees before trusting Metal.
+//
+// Metal is disabled for now. llama.cpp v1.1.1 (ggml 1.2.0) moved the
+// boundary well past what those patches cover: ggml_backend_buffer_i
+// gained set_tensor_n/get_tensor_n/cpy_tensor_n, the graph-optimize
+// params gained add_scratch, and the ggml_op enum lost ADD1 and
+// DIAG_MASK_INF/ZERO and gained SLEEP and SIGMOID_BACK. transcribe.cpp's
+// ggml (0.26) reads the dylib's buffer interface with the old layout and
+// crashes on model load (SIGBUS in ggml_backend_buffer_get_alignment).
+// Re-enable together with a transcribe.cpp update whose ggml matches
+// llama.cpp's, or with alignment patches that cover these differences.
+static constexpr bool kMetalEnabled = false;
+
 static void load_gpu_backends(char ** argv) {
+    if (!kMetalEnabled) {
+        FLAG_gpu = LLAMAFILE_GPU_DISABLE;
+        return;
+    }
     const char * backend = "auto";
     for (char ** p = argv + 1; p && *p; ++p) {
         if (!strcmp(*p, "--backend") && p[1]) {
