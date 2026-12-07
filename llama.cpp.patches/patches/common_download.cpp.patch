@@ -10,3 +10,78 @@ diff --git a/common/download.cpp b/common/download.cpp
  #elif defined(_WIN32)
  #   if !defined(PATH_MAX)
  #   define PATH_MAX MAX_PATH
+@@ -36,6 +38,10 @@
+ #endif
+ #endif
+ 
++#ifdef COSMOCC
++#include <pthread.h>
++#endif
++
+ //
+ // downloader
+ //
+@@ -896,14 +902,63 @@ common_download_hf_plan common_download_get_hf_plan(const common_params_model &
+     return plan;
+ }
+ 
++#ifdef COSMOCC
++// llamafile: a std::async thread gets Cosmopolitan's default 80 KiB stack.
++// The progress callback runs at the bottom of httplib's redirect chain, and
++// the server builds JSON there (#32398), which overflowed it: --server -hf
++// died with SIGSEGV/SIGBUS. Each download gets an 8 MiB stack instead, as
++// llamafile/main.cpp does for the TUI thread.
++static void * common_download_thread_main(void * job) {
++    (*static_cast<std::packaged_task<int()> *>(job))();
++    return nullptr;
++}
++#endif
++
+ void common_download_run_tasks(const std::vector<common_download_task> & tasks) {
+     std::vector<std::future<int>> futures;
++#ifdef COSMOCC
++    std::vector<std::unique_ptr<std::packaged_task<int()>>> jobs;
++    std::vector<pthread_t> threads;
++    futures.reserve(tasks.size());
++    jobs.reserve(tasks.size());
++    threads.reserve(tasks.size());
++    // declared last, so it runs first: like the futures of std::async, return
++    // or throw only once every download has finished, before the jobs go
++    struct join_all {
++        std::vector<pthread_t> & threads;
++        ~join_all() {
++            for (pthread_t th : threads) {
++                pthread_join(th, nullptr);
++            }
++        }
++    } joiner{threads};
++#endif
+     for (const auto & task : tasks) {
++#ifdef COSMOCC
++        jobs.push_back(std::make_unique<std::packaged_task<int()>>(
++            [&task]() {
++                return common_download_file_single(task.url, task.local_path, task.opts, task.is_hf, task.lock_path, task.alt_path);
++            }
++        ));
++        futures.push_back(jobs.back()->get_future());
++        pthread_attr_t attr;
++        pthread_attr_init(&attr);
++        pthread_attr_setstacksize(&attr, 8 * 1024 * 1024);
++        pthread_t th;
++        const int rc = pthread_create(&th, &attr, common_download_thread_main, jobs.back().get());
++        pthread_attr_destroy(&attr);
++        if (rc == 0) {
++            threads.push_back(th);
++        } else {
++            (*jobs.back())(); // no thread: download on the caller's
++        }
++#else
+         futures.push_back(std::async(std::launch::async,
+             [&task]() {
+                 return common_download_file_single(task.url, task.local_path, task.opts, task.is_hf, task.lock_path, task.alt_path);
+             }
+         ));
++#endif
+     }
+ 
+     for (size_t i = 0; i < futures.size(); ++i) {

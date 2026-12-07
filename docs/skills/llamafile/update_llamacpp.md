@@ -328,6 +328,20 @@ to surface during your testing:
   define links fine in `llamafile` (if its object is never pulled) and fails in
   another tool (v1.1.1: `llround` in `llama-quant.cpp`, so `llama-quantize`).
   Build *all* targets, not just `o//llamafile/llamafile`.
+- **Cosmopolitan thread stacks are 80 KiB**: `std::thread`, `std::async` and a
+  default pthread get 81,920 bytes (glibc gives 8 MiB, macOS 512 KiB), so an
+  overflow upstream never sees can crash llamafile. Suspect it when upstream
+  moves work onto a worker thread (callbacks that build JSON or log, especially
+  under httplib's redirect chain). Symptom: SIGSEGV on Linux, SIGBUS on macOS,
+  with the fault address in the guard page right below a 0x14000-byte stack.
+  v1.1.1's download-progress callback (#32398) hit it: `--server -hf` crashed,
+  and `common_download.cpp.patch` now gives each download an 8 MiB stack, as
+  `llamafile/main.cpp` does for the TUI thread. Run the `online` integration
+  tests on at least one platform: deselecting them hid this one on macOS. To
+  get a backtrace on macOS, launch under lldb (attaching fails):
+  `lldb -- ~/.ape-1.10 <abs path to APE> <args>`, then symbolize the frames
+  with `.cosmocc/4.0.2/bin/aarch64-linux-cosmo-addr2line -f -C -e
+  o//llamafile/llamafile.aarch64.elf` (return addresses minus 4).
 - **cpp-httplib vs the vendored Mbed TLS** (2.x fork, no `MBEDTLS_THREADING_C`):
   new httplib versions add compile-time checks against it (v1.1.1: the
   threading check, silenced with `CPPHTTPLIB_MBEDTLS_SINGLE_THREADED`).
