@@ -5,16 +5,17 @@
 # matching `dist.tar.gz.sha256`) in the ggml-org/llama-ui HF bucket, one
 # directory per bNNNN build. We download the tarball for the build matching our
 # pinned llama.cpp, verify it, and extract the full static site into
-# llama.cpp/tools/ui/dist/. BUILD.mk then runs tools/ui/embed.cpp over that
-# directory to bake every file into ui.cpp/ui.h.
+# llama.cpp/ui/apps/chat/dist/ (upstream's own dist directory, which its
+# .gitignore covers). BUILD.mk then runs ui-embed.sh over that directory to bake
+# every file into ui.cpp/ui.h.
 #
 # To keep the embedded payload (and the final binaries) small, we also build a
 # dist/_gzip/ mirror with every file gzip-compressed under its original name;
-# embed.cpp auto-detects _gzip and emits gzip-encoded assets, which
+# ui-embed.sh auto-detects _gzip and emits gzip-encoded assets, which
 # server-http.cpp serves with Content-Encoding: gzip.
 #
 # If anything fails (no network, version not yet published, HF down) we leave
-# tools/ui/dist empty; BUILD.mk's embed step then generates a no-asset ui.cpp
+# ui/apps/chat/dist empty; BUILD.mk's embed step then generates a no-asset ui.cpp
 # and the server still works, just without the web UI.
 #
 # Run by apply-patches.sh (i.e. `make setup`); also safe to run standalone to
@@ -28,7 +29,7 @@ LLAMA_DIR="$SCRIPT_DIR/../llama.cpp"
 HF_BUCKET="${LLAMAFILE_UI_HF_BUCKET:-llama-ui}"
 HF_BASE="https://huggingface.co/buckets/ggml-org/${HF_BUCKET}/resolve"
 HF_TREE_API="https://huggingface.co/api/buckets/ggml-org/${HF_BUCKET}/tree"
-UI_DIST="$LLAMA_DIR/tools/ui/dist"
+UI_DIST="$LLAMA_DIR/ui/apps/chat/dist"
 
 # Echo the highest bNNNN tag in the bucket whose build number is <= $1, or
 # nothing. The tree API returns directories in ascending order, 100 per page,
@@ -92,9 +93,11 @@ build_gzip_mirror() {
 # match -- otherwise we accept a tree upstream considers incomplete, or reject
 # one it considers fine.
 ui_missing_assets() {
-    local root="$1" f b
-    local -a bases=()
+    local root="$1" f b rel
+    local -a bases=() rels=()
     while IFS= read -r f; do
+        rel="${f#"$root"/}"
+        rels+=("$rel")
         bases+=("$(basename "$f")")
     done < <(find "$root" -type f ! -path '*/_gzip/*' 2>/dev/null)
 
@@ -104,14 +107,27 @@ ui_missing_assets() {
         done
         return 1
     }
+    _have_path() {  # _have_path <case-glob> : true if any dist-relative path matches
+        for b in "${rels[@]}"; do
+            case "$b" in $1) return 0 ;; esac
+        done
+        return 1
+    }
     _have 'index.html'           || echo 'index.html'
     _have 'manifest.webmanifest' || echo 'manifest.webmanifest'
     _have 'sw.js'                || echo 'sw.js'
+    # the service worker: SvelteKit's service-worker.js, or Workbox's
+    # workbox-*.js in the prebuilt archives of builds before SvelteKit 3
+    _have 'service-worker.js' || _have 'workbox*.js' \
+        || echo 'service-worker.js (or workbox[hash].js in an older build)'
     _have 'build.json'           || echo 'build.json'
     _have 'version.json'         || echo 'version.json'
-    _have 'bundle*.js'           || echo 'bundle[hash].js'
-    _have 'bundle*.css'          || echo 'bundle[hash].css'
-    _have 'workbox*.js'          || echo 'workbox[hash].js'
+    # the app's entry: bundle[hash].js/.css from a single-bundle build, or
+    # entry/start[hash].js and the CSS in _app/immutable/assets from a split one
+    _have 'bundle*.js' || _have_path '_app/immutable/entry/start.*.js' \
+        || echo '_app/immutable/entry/start[hash].js (or bundle[hash].js)'
+    _have 'bundle*.css' || _have_path '_app/immutable/assets/*.css' \
+        || echo '_app/immutable/assets/[name][hash].css (or bundle[hash].css)'
 }
 
 echo ""

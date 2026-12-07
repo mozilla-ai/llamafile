@@ -46,13 +46,13 @@ The `GGML_CALL` macro (defined as `__attribute__((__ms_abi__))` when `GGML_MULTI
 | `ggml_include_ggml-backend.h.patch` | Defines the `GGML_CALL` macro; adds it to the five `get_proc_address` return typedefs (`ggml_backend_split_buffer_type_t`, `ggml_backend_set_n_threads_t`, `ggml_backend_dev_get_extra_bufts_t`, `ggml_backend_set_abort_callback_t`, `ggml_backend_get_features_t`) |
 | `ggml_include_ggml-cpu.h.patch` | Adds `GGML_CALL` to declarations of `ggml_backend_cpu_set_n_threads` and `ggml_backend_cpu_set_abort_callback` (returned via `get_proc_address`) |
 | `ggml_include_ggml-cuda.h.patch` | Adds `GGML_CALL` to the declaration of `ggml_backend_cuda_register_host_buffer` (upstream removed the row-split multi-GPU buffer in b10052, so the former `ggml_backend_cuda_split_buffer_type` annotation is gone) |
-| `ggml_src_ggml-backend-impl.h.patch` | Adds `GGML_CALL` to all 49+ function pointers across the five interface structs (`ggml_backend_buffer_type_i`, `ggml_backend_buffer_i`, `ggml_backend_i`, `ggml_backend_device_i`, `ggml_backend_reg_i`), including the optional `alloc_buffer_n`/`get_alloc_size_n` buffer-type members added in v0.8.0; also adds `free_struct` callback (see Cross-Module Memory below) |
-| `ggml_src_ggml-backend.cpp.patch` | Adds `GGML_CALL` to CPU buffer, buffer type, and multi-buffer callback implementations; also adds `free_struct` support (see Cross-Module Memory below), and carries upstream PR #25584 (see Upstream fixes carried ahead of a release) |
+| `ggml_src_ggml-backend-impl.h.patch` | Adds `GGML_CALL` to all 49+ function pointers across the five interface structs (`ggml_backend_buffer_type_i`, `ggml_backend_buffer_i`, `ggml_backend_i`, `ggml_backend_device_i`, `ggml_backend_reg_i`), including the optional `alloc_buffer_n`/`get_alloc_size_n` buffer-type members added in v0.8.0 and the `set_tensor_n`/`get_tensor_n`/`cpy_tensor_n` buffer members added in v1.1.1; also adds `free_struct` callback (see Cross-Module Memory below) |
+| `ggml_src_ggml-backend.cpp.patch` | Adds `GGML_CALL` to CPU buffer, buffer type, and multi-buffer callback implementations; also adds `free_struct` support (see Cross-Module Memory below) and the named graph-optimize callbacks (see Graph-optimize allocation dependencies below) |
 | `ggml_src_ggml-cpu_ggml-cpu.cpp.patch` | Adds `GGML_CALL` to all CPU backend, device, and registry callback implementations, plus `get_proc_address`-returned functions (`set_n_threads`, `set_abort_callback`, `get_extra_buffers_type`, `get_features`) |
 | `ggml_src_ggml-cpu_amx_amx.cpp.patch` | Adds `GGML_CALL` to all AMX buffer and buffer type callback implementations (10 functions) |
 | `ggml_src_ggml-cpu_repack.cpp.patch` | Adds `GGML_CALL` to CPU repack buffer and buffer type callback implementations (5 functions) |
-| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Adds `GGML_CALL` to all CUDA backend callback implementations (60+ functions, including the pinned host buffer type's `get_max_size`, new in v0.8.0); also adds `free_struct` and TinyBLAS BF16 guard (see below) |
-| `ggml_src_ggml-metal_ggml-metal.cpp.patch` | Adds `GGML_CALL` to all Metal backend callback implementations (62 functions); also adds `free_struct` (see below) |
+| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Adds `GGML_CALL` to all CUDA backend callback implementations (60+ functions, including the pinned host buffer type's `get_max_size`, new in v0.8.0, and the buffer's `set_tensor_n`/`get_tensor_n`/`cpy_tensor_n`, new in v1.1.1); also adds `free_struct` and TinyBLAS BF16 guard (see below) |
+| `ggml_src_ggml-metal_ggml-metal.cpp.patch` | Adds `GGML_CALL` to all Metal backend callback implementations (including the shared and private buffers' `set_tensor_n`/`get_tensor_n`/`cpy_tensor_n`, new in v1.1.1); also adds `free_struct` (see below) |
 | `ggml_src_ggml-vulkan_ggml-vulkan.cpp.patch` | Adds `GGML_CALL` to all Vulkan backend callback implementations; also adds `free_struct` (see below) |
 | `ggml_src_ggml-vulkan_ggml-vulkan-common.h.patch` | Adds `GGML_CALL` to the backend callback declarations. b11100 split the Vulkan backend into several translation units and moved the interface structs into `ggml-vulkan-buffers.cpp`, so the callbacks it holds became non-static and are declared here; declaration and definition must agree on the convention |
 | `ggml_src_ggml-vulkan_ggml-vulkan-buffers.cpp.patch` | Adds the `free_struct` entry to `ggml_backend_vk_buffer_interface`, which b11100 moved into this new file |
@@ -65,7 +65,7 @@ When GPU backends (CUDA, Vulkan, Metal) are loaded as dynamic libraries, memory 
 
 | Patch | Description |
 |-------|-------------|
-| `ggml_src_ggml-backend-impl.h.patch` | Adds `free_struct` callback to `ggml_backend_buffer_i` interface for cross-module buffer cleanup |
+| `ggml_src_ggml-backend-impl.h.patch` | Adds `free_struct` callback to `ggml_backend_buffer_i` interface for cross-module buffer cleanup. It is the struct's **last** member (after `cpy_tensor_n` since v1.1.1): every backend initializes the interface positionally (`/* .name = */ value,`), so each one lists its `free_struct` entry (or `NULL`) last; when upstream appends members, move `free_struct` after them and add the new entries before it in every interface |
 | `ggml_src_ggml-backend.cpp.patch` | Implements `free_struct` callback support in `ggml_backend_buffer_free()` — calls DSO's `free_struct` instead of `delete` when set |
 | `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Adds `free_struct` implementation for CUDA buffers (regular and host; upstream removed the split buffer in b10052); sets it on fallback CPU buffers allocated within the DSO |
 | `ggml_src_ggml-metal_ggml-metal.cpp.patch` | Adds `free_struct` implementation for Metal shared and private buffers |
@@ -76,15 +76,16 @@ When GPU backends (CUDA, Vulkan, Metal) are loaded as dynamic libraries, memory 
 
 b11100 gave `graph_optimize` a `ggml_backend_graph_optimize_params *`, through
 which a backend tells the scheduler to keep a tensor alive until a later node
-(`params->add_alloc_dep(...)`). The callback is *the host's*, and the CUDA,
-Vulkan and Metal backends call it from inside their DSO, so it crosses the ABI
-boundary in the opposite direction to the backend interface structs and needs
-`GGML_CALL` just the same.
+(`params->add_alloc_dep(...)`); v1.1.1 added a second callback, `add_scratch`,
+through which a backend asks the scheduler for a scratch tensor. The callbacks
+are *the host's*, and the CUDA, Vulkan and Metal backends call them from inside
+their DSO, so they cross the ABI boundary in the opposite direction to the
+backend interface structs and need `GGML_CALL` just the same.
 
 | Patch | Description |
 |-------|-------------|
-| `ggml_src_ggml-backend-impl.h.patch` | Adds `GGML_CALL` to the `add_alloc_dep` member of `ggml_backend_graph_optimize_params` |
-| `ggml_src_ggml-backend.cpp.patch` | Replaces upstream's captureless lambda for `add_alloc_dep` with a named `ggml_backend_sched_add_alloc_dep()` — a lambda cannot carry the attribute |
+| `ggml_src_ggml-backend-impl.h.patch` | Adds `GGML_CALL` to the `add_alloc_dep` and `add_scratch` members of `ggml_backend_graph_optimize_params` |
+| `ggml_src_ggml-backend.cpp.patch` | Replaces upstream's captureless lambdas for `add_alloc_dep` and `add_scratch` with named `ggml_backend_sched_add_alloc_dep()` / `ggml_backend_sched_add_scratch()` — a lambda cannot carry the attribute. Both read their state from `user_data`, which upstream's function-local `optimize_state` struct provided; it moves to file scope as `ggml_backend_sched_optimize_state` so the named functions can see it |
 | `ggml_src_ggml-metal_ggml-metal-fusion.h.patch` / `.cpp.patch` | Annotates the same pointer where `ggml_metal_fusion_add_alloc_deps()` passes it on, and includes `ggml-backend.h` so the macro is in scope |
 
 ### Generated version headers
@@ -93,6 +94,10 @@ Since b11100 `ggml/src/ggml.c` includes `ggml-version.h` and `src/llama.cpp`
 includes `llama-version.h`; both are produced by CMake's `configure_file()`
 from the `.in` templates next to them, and hold the `GGML_VERSION`/`GGML_COMMIT`
 and `LLAMA_VERSION`/`LLAMA_COMMIT` macros that used to arrive as `-D` flags.
+Since v1.1.1 `ggml-version.h.in` also carries `GGML_VERSION_MAJOR`/`_MINOR`/`_PATCH`
+(`ggml.c` static-asserts the major version), substituted from the
+`set(GGML_VERSION_*)` lines in `ggml/CMakeLists.txt`; a placeholder the script
+does not substitute surfaces as *stray '@' in program* when compiling `ggml.c`.
 There is no CMake step in the cosmocc build, so **`apply-patches.sh` generates
 both headers** (with the same values `build/config.mk` computes) straight into
 the source tree rather than into `o/`. That single location covers every
@@ -110,12 +115,12 @@ These patches address compatibility issues when building with Cosmopolitan libc 
 
 | Patch | Description |
 |-------|-------------|
-| `common_arg.cpp.patch` | Adds `COSMOCC` platform detection for `PATH_MAX` (includes `linux/limits.h`) |
 | `common_common.cpp.patch` | Adds platform-aware cache directory detection for Cosmopolitan (`fs_get_cache_directory`: checks `LOCALAPPDATA`, `XDG_CACHE_HOME`, falls back to `~/.cache/`) and the same for the config directory (`fs_get_config_directory`: `APPDATA`, `XDG_CONFIG_HOME`, `~/.config/`). cosmocc defines none of `__linux__`/`__APPLE__`/`_WIN32`; until v0.8.0 that hit `#error Unknown architecture`, and since then it falls to upstream's generic XDG branch, which compiles but would move a Windows host's cache out of `%LOCALAPPDATA%` and orphan models already downloaded there, so the `COSMOCC` branch stays. (Until v0.8.0 it also added the mmproj file size to every device's fit target. Upstream's server reserves the projector itself since #21489, per device, and llamafile's `--cli`/`--chat` load models without fit, so that hunk only double-counted: on a 24 GB GPU, Gemma-4-31B + mmproj lost 3 offloaded layers. Dropped.) |
-| `common_download.cpp.patch` | Adds `COSMOCC` platform detection for `PATH_MAX` |
+| `common_download.cpp.patch` | Adds `COSMOCC` platform detection for `PATH_MAX` (`common_arg.cpp.patch` did the same for `arg.cpp` until v1.1.1, which removed that `PATH_MAX` block upstream, #31417) |
+| `src_llama-quant.cpp.patch` | Under `COSMOCC`, `#define llround lround` after the includes: cosmocc 4.0.2's libc declares `llround()` but does not define it, so the `std::llround` calls added in v1.1.1 fail to link (`llama-quantize`; `llamafile` itself does not pull `llama-quant.o`). `long` is 64 bits on every Cosmopolitan target, so the result is the same |
 | `common_common.h.patch` | Keeps the server's default `--port` at **8080**, llamafile's documented default (help text, docs, integration tests, users' scripts). Upstream moved it to 9931 in v0.8.0 (#30159); this is a deliberate product choice, not a portability fix |
 | `vendor_sheredom_subprocess.h.patch` | Under `__COSMOPOLITAN__`, rewrites `subprocess_error_from_errno()`'s `switch` over `E*` values as an `if`/`else` chain. Cosmopolitan resolves errno at runtime (one binary, every host OS), so those are not constant expressions and cannot be case labels — upstream's version fails with `case value is not a constant expression`. Same mapping, no behavior change. Needed since b10441, which added this function; the header only enters the build when `LLAMA_SUBPROCESS` is set (see Server Integration). Also decodes the child's exit status on Windows, where Cosmopolitan's `waitpid()` returns the NT exit code as the wait status: Cosmopolitan children exit with `code << 8`, native ones (`cmd.exe`) with the plain code, so upstream's `WIFEXITED`/`WEXITSTATUS` turned `exit 3` into 1 and `exit 128` into 0. A status with its low byte set is now taken as a native exit code (#1066) |
-| `tools_server_server-tools.cpp.patch` | Under `__COSMOPOLITAN__`, picks the shell for the built-in `exec_shell_command` and `get_info` tools at run time with `IsWindows()`: `cmd.exe /c` on Windows, `sh -c` / `uname -a` elsewhere (and always inside a `--tools-runtime` isolate), the same choice upstream makes at compile time with `_WIN32`, which the cosmocc build never defines. The name is spelled `cmd.exe` because Cosmopolitan's `posix_spawnp()` does not try the `.exe` suffix when it searches `PATH`. Without it both tools fail on Windows with *"failed to spawn process"* (#1066). It also ends a tool command's whole process tree on Windows when the command times out or is stopped: Cosmopolitan's `kill()` there ends only the process it is given, so what `cmd.exe` started (a `ping`, a program it ran) kept running, and kept the output pipe open. `run_subprocess()` puts the child in a Windows Job Object (`llamafile_job_attach()` in `llamafile/llamafile.c`) and ends the job with it. A command that exits by itself is left alone, as upstream does on every OS at this version, but `run_subprocess()` reads until the output pipe closes: a program it left holding the pipe (`start /b ...`) keeps the call waiting until the timeout, which now ends that program too |
+| `tools_server_server-tools.cpp.patch` | Under `__COSMOPOLITAN__`, picks the shell for the built-in `exec_shell_command` and `get_info` tools at run time with `IsWindows()`: `cmd.exe /c` on Windows, `sh -c` / `uname -a` elsewhere (and always inside a `--tools-runtime` isolate), the same choice upstream makes at compile time with `_WIN32`, which the cosmocc build never defines. The name is spelled `cmd.exe` because Cosmopolitan's `posix_spawnp()` does not try the `.exe` suffix when it searches `PATH`. Without it both tools fail on Windows with *"failed to spawn process"* (#1066). Since v1.1.1 upstream runs `cmd /d /s /c "..."` on Windows; the patch passes `cmd.exe /d /c` (`/d` skips AutoRun, as upstream; no `/s` quoting, since Cosmopolitan builds the command line from argv itself). v1.1.1 also replaced the subprocess runner with a POSIX `run_job()` (`posix_spawnp` into its own process group, `poll()` on the pipes, `kill(-pid)` on timeout); the patch decodes the Windows exit status there the same way as in `vendor_sheredom_subprocess.h.patch` (a status with its low byte set is a native exit code) |
 | `common_subproc.h.patch` | Under `__COSMOPOLITAN__` (with `LLAMA_SUBPROCESS`), adds `common_subproc::pid()`, the child's pid until `join()`, which `tools_server_server-tools.cpp.patch` needs to put the child in a Job Object on Windows |
 
 ### Threading and Signal Handling
@@ -154,6 +159,15 @@ one-line forwarder (b10441 needed `version.h`, which httplib now uses to gate
 its 2.x/3.x/4.x API branches; the vendored fork is 2.26, so
 `MBEDTLS_VERSION_MAJOR` is 2 and the 2.x path stays selected).
 
+Since cpp-httplib 0.69 (v1.1.1), `httplib.h` refuses to build against an Mbed
+TLS without `MBEDTLS_THREADING_C`, which the vendored fork does not have, unless
+`CPPHTTPLIB_MBEDTLS_SINGLE_THREADED` is defined. `BUILD.mk` (and
+`llamafile/BUILD.mk`, `agentfile/BUILD.mk`) define it next to
+`CPPHTTPLIB_MBEDTLS_SUPPORT`; it only silences the check and changes no class
+layout. Every `SSLClient` owns its own entropy/DRBG context, so concurrent
+downloads stay independent; only `SSLServer` (`--ssl-cert-file`) shares one
+context across HTTP worker threads, as it already did before the check.
+
 | Patch | Description |
 |-------|-------------|
 | `common_http.h.patch` | `#ifndef CPPHTTPLIB_OPENSSL_SUPPORT` -> `#ifndef CPPHTTPLIB_SSL_ENABLED` for the "HTTPS is not supported" guard, so any cpp-httplib TLS backend counts (candidate for upstreaming) |
@@ -167,9 +181,10 @@ Llamafile uses TinyBLAS as a lightweight replacement for cuBLAS, enabling GPU su
 
 | Patch | Description |
 |-------|-------------|
-| `ggml_src_ggml-cuda_vendors_cuda.h.patch` | Includes TinyBLAS headers (`tinyblas.h`, `tinyblas-compat.h`) instead of `cublas_v2.h` when `GGML_USE_TINYBLAS` is defined; guards backward-compat `CUBLAS_*` defines so they don't conflict with TinyBLAS's own definitions |
-| `ggml_src_ggml-cuda_common.cuh.patch` | Disables BF16 MMA when using TinyBLAS (TinyBLAS would incorrectly interpret BF16 as FP16) |
-| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Disables BF16 in `ggml_cuda_op_mul_mat_cublas` when using TinyBLAS |
+| `ggml_src_ggml-cuda_vendors_cuda.h.patch` | Includes TinyBLAS headers (`tinyblas.h`, `tinyblas-compat.h`) instead of `cublas_v2.h` and `cublasLt.h` (included upstream since v1.1.1) when `GGML_USE_TINYBLAS` is defined; guards backward-compat `CUBLAS_*` defines so they don't conflict with TinyBLAS's own definitions |
+| `ggml_src_ggml-cuda_common.cuh.patch` | Disables BF16 MMA when using TinyBLAS (TinyBLAS would incorrectly interpret BF16 as FP16); excludes `GGML_USE_TINYBLAS` from the two FP8 guards (`CUDART_VERSION >= 11080`) that v1.1.1 added for its cuBLASLt FP8 matmul, which TinyBLAS cannot provide |
+| `ggml_src_ggml-cuda_fp8.cu.patch` | Same FP8 guard in `fp8.cu`, so the cuBLASLt FP8 path is compiled out and FP8 weights go through the regular conversion path |
+| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Disables BF16 in `ggml_cuda_op_mul_mat_cublas` when using TinyBLAS; same FP8 guard around the cuBLASLt dispatch |
 
 ### Optional IQ-Quant Exclusion (CUDA)
 
@@ -179,7 +194,7 @@ The IQ ("importance") quantization formats (`IQ1_S`, `IQ2_XXS`/`XS`/`S`, `IQ3_S`
 |-------|-------------|
 | `ggml_src_ggml-cuda_convert.cu.patch` | Guards IQ dequantization cases in `ggml_get_to_bf16_cuda` and `ggml_get_to_fp16_cuda` |
 | `ggml_src_ggml-cuda_cpy.cu.patch` | Guards the `f32 → IQ4_NL` copy helper and its dispatch case |
-| `ggml_src_ggml-cuda_mmq.cu.patch` | Guards IQ cases in `ggml_cuda_mul_mat_q_switch_type` and in the `ggml_cuda_should_use_mmq` support/heuristic switches |
+| `ggml_src_ggml-cuda_mmq.cu.patch` | Guards IQ cases in `ggml_cuda_mul_mat_q_switch_type` and in the `ggml_cuda_should_use_mmq` support/heuristic switches (including the `IQ2_XS`/`IQ2_S` RDNA case, which v1.1.1 extended to RDNA4_M). v1.1.1's `mmq-few.cu` instantiates its own IQ templates and is not guarded |
 | `ggml_src_ggml-cuda_mmq.cuh.patch` | Guards the `extern DECL_MMQ_CASE(...)` declarations for IQ types |
 | `ggml_src_ggml-cuda_mmvq.cu.patch` | Guards IQ cases in `get_vec_dot_q_cuda` and `get_vdr_mmvq` |
 
@@ -190,7 +205,7 @@ These patches restore llamafile's optimized CPU kernels (TinyBLAS matmul, AVX-51
 | Patch | Description |
 |-------|-------------|
 | `ggml_src_ggml-cpu_ggml-cpu.c.patch` | Routes MoE matmul (`ggml_compute_forward_mul_mat_id`) through `llamafile_mixmul` / `llamafile_mixmul_iqk`, mirroring the dense-matmul `llamafile_sgemm` hook; reserves work-buffer space for the MoE kernel in `ggml_graph_plan` via `llamafile_mixmul_needs` (in the `GGML_OP_MUL_MAT_ID` case, after upstream's tiled workspace; on the v0.8.0 bump the hunk's context drifted and `patch` silently placed it in `GGML_OP_OUT_PROD`, so check its position on each bump). v0.8.0 replaced the IQ panel path (`iqp.cpp`) with a tiled k-quant matmul (`ggml-cpu/tiled/`) that runs before these hooks, but it is compiled only under `__AVX__`/`__AVX2__`/`__AVX512VNNI__` and the cosmocc build compiles `ggml-cpu` at baseline ISA, so in llamafile it always declines and the TinyBLAS hooks keep handling those matmuls |
-| `ggml_src_ggml-cpu_ops.cpp.patch` | Routes flash-attention inner loops through llamafile's AVX-512 helpers (`llamafile_fa_vec_dot_f16`, `llamafile_fa_fp16_to_fp32_row`, `llamafile_fa_simd_gemm`) in both the one-chunk and tiled FA paths; also accumulates VKQ in f32 on CPUs lacking native f16 FMA (avoiding costly f16↔f32 round-trips per KV step) |
+| `ggml_src_ggml-cpu_ops.cpp.patch` | Routes flash-attention inner loops through llamafile's AVX-512 helpers (`llamafile_fa_vec_dot_f16`, `llamafile_fa_fp16_to_fp32_row`, `llamafile_fa_simd_gemm`) in both the one-chunk and tiled FA paths. Until v0.8.0 it also made the one-chunk path accumulate VKQ in f32; v1.1.1 does that upstream (`ggml_vec_mad_f16_f32`, no more `VKQ16`), so for V the patch now converts an f16 row with `llamafile_fa_fp16_to_fp32_row` and accumulates with `ggml_vec_mad_f32` when that helper is available, falling back to upstream's `ggml_vec_mad_f16_f32` otherwise |
 | `src_llama-context.cpp.patch` | Defaults `-fa auto` to **off** on CPU-only setups (no GPU devices), since the CPU flash-attention path is slower than the non-FA path on x86; users can still force `-fa on` for memory savings on long contexts |
 
 ### Llamafile File Handling
@@ -208,6 +223,7 @@ These patches integrate llamafile's file handling APIs for loading models from b
 | Patch | Description |
 |-------|-------------|
 | `tools_server_server.cpp.patch` | Makes `server_main()` the real entry point (upstream's `llama_server(argc, argv)` becomes a thin wrapper around it) and adds `on_ready`/`on_shutdown_available` callbacks for combined TUI+server mode. v0.8.0 (#31113) split the server into `server_run_router()` / `server_run_instance()` / `server_run()`; the callbacks (and `argv`, for `--rpc` detection) now travel in upstream's `server_run_opts`, and `on_ready`, `on_shutdown_available`, and the sandbox all live in `server_run_instance()` (the router stays unsandboxed, as before). The sandbox is also skipped under `--connect` (new in v0.8.0), which spawns `llama-connect` after the lock and would otherwise fail to start; adds Metal/GPU backend trigger before `common_init()`; installs the sandbox (`llamafile_sandbox_server()`, issue #930) — the mechanism lives in `llamafile/sandbox.c`; the patch fills a `llamafile_sandbox_spec` with the on-disk paths the loader opens after the lock (model, mmproj, media dir, LoRA, draft model, control vectors, public path as read; slot-save and prompt cache as read-write), detects outbound-needing features (`--rpc` via argv/env, MCP proxy, server tools) to relax `anet`→`inet`, passes `FLAG_confine_reads` for opt-in unveil(), binds the listening sockets first (`ctx_http.bind_socket()`, so a `--host /path.sock` Unix socket exists before `anet` forbids creating one, issue #971), quiesces the log worker (`common_log_pause`/`resume`, so no thread escapes the per-thread filter) around the call, before the HTTP listener spawns and before model load, and skips it in combined/GPU modes; adds Cosmopolitan-specific standalone `main()` with `cosmo_args`, verbose flag handling, `--unsecure` consumption (`llamafile_consume_flag`), and GPU pre-initialization; handles `LLAMAFILE_TUI` exit to avoid Metal cleanup crashes; adds `llamafile_server_decide()`, which answers one `POST /v1/systemone` request in-process with no HTTP listener, for `llamafile --cli` with a decision model (`llamafile/decision.cpp`): it reuses `server_prepare_params()`, `server_context`, `server_routes` and `ex_wrapper()` so the answers and errors are the server's, runs `start_loop()` on the calling thread and the handler on a second one, which first waits for the loop to answer a metrics task before calling the handler and then `terminate()` (`start_loop()` sets its running flag on entry without the queue lock, so a `terminate()` that came first, for a request rejected before any task is queued, would be lost and race with it). It returns the HTTP status, or -1 for parameters the server rejects and -2 for a model that fails to load |
+| `tools_server_server.cpp.patch` (startup order) | v1.1.1 (#32398) starts the HTTP server *before* resolving `-hf`/`--model-url` downloads, so `/health` answers during the download. That would spawn the HTTP thread pool before the sandbox, whose per-thread filter must be installed while the process is single-threaded, and the download needs outbound network that `anet` forbids. Under `COSMOCC` the early `ctx_http.start()` is compiled out and the server starts after the model is resolved and the sandbox installed (resolve → sandbox → start), as in v0.8.0: no `/health` during an `-hf` download |
 | `tools_server_server-http.h.patch` / `tools_server_server-http.cpp.patch` | Splits the bind out of `server_http_context::start()` into `bind_socket()`, which `start()` calls if it hasn't run yet, so the server can bind before installing the sandbox (issue #971). Since v0.8.0 `start()` binds every listener (one per `--host`) before spawning the HTTP thread pool, and `bind_socket()` does exactly that first part |
 
 **GPU decode must stay on the main thread** (`tools_server_server-queue.cpp.patch`).
@@ -274,13 +290,13 @@ with it. Enabling it pulls `subprocess.h` into the build, which needs the
 Cosmopolitan fix in the patch table above.
 
 The web UI moved upstream from prebuilt `tools/server/public/*` assets to
-a Svelte/PWA project under `tools/ui/`, embedded into the binary at build
-time. cosmocc has no JS toolchain, so `fetch-ui-assets.sh`
+a Svelte/PWA project, embedded into the binary at build time; it lived under
+`tools/ui/` until v1.1.1 moved it to `ui/apps/chat/`. cosmocc has no JS toolchain, so `fetch-ui-assets.sh`
 (run by `apply-patches.sh` / `make setup`) downloads the prebuilt site
 **tarball** `dist.tar.gz` (plus its `.sha256`) from the `ggml-org/llama-ui`
 Hugging Face bucket — picking the newest `bNNNN` tag `<=` our pinned build —
 verifies it, and extracts the whole static site into
-`llama.cpp/tools/ui/dist/`. The modern site is no longer four flat files
+`llama.cpp/ui/apps/chat/dist/` (gitignored upstream). The modern site is no longer four flat files
 (`bundle.css`/`bundle.js`/`index.html`/`loading.html`) but a hashed tree
 (`_app/immutable/bundle.HASH.js`, a service worker, manifest, icons, splash
 screens). To keep the embedded payload small, the script also builds a
@@ -288,7 +304,8 @@ screens). To keep the embedded payload small, the script also builds a
 
 b11100 deleted upstream's standalone `tools/ui/embed.cpp` and replaced it with
 `scripts/ui-assets.cmake`, which provisions the assets and renders
-`tools/ui/ui.{cpp,h}.in` into `ui.cpp`/`ui.h` inside a CMake build. There is no
+`ui.{cpp,h}.in` (in `ui/apps/chat/` since v1.1.1) into `ui.cpp`/`ui.h` inside
+a CMake build. There is no
 CMake step in the cosmocc build, so **`ui-embed.sh` does that rendering** — a
 translation of that script's `emit_files()`, in the same spirit as `BUILD.mk`
 being a translation of llama.cpp's CMake build.
@@ -318,8 +335,11 @@ over a corrupt UI tarball is the wrong trade for us.
 
 `ui-embed.sh` embeds whatever it is given without validating the set, so the
 **one** required-asset check lives in `fetch-ui-assets.sh` (`ui_missing_assets`:
-`index.html`, `manifest.webmanifest`, `sw.js`, `build.json`, `version.json` and
-the hashed `bundle*.js`/`bundle*.css`/`workbox*.js`). When a downloaded tarball
+`index.html`, `manifest.webmanifest`, `sw.js`, `build.json`, `version.json`, a
+service worker — `service-worker.js`, or `workbox*.js` in older builds — and the
+app entry — `_app/immutable/entry/start.*.js` plus a CSS file under
+`_app/immutable/assets/` since v1.1.1's split SvelteKit build, or the
+single-bundle `bundle*.js`/`bundle*.css` before it). When a downloaded tarball
 is partial or has drifted it clears `dist/` and takes the UI-less path. That
 list mirrors `ui_validate_assets()` in `scripts/ui-assets.cmake`, which is
 upstream's definition of a complete tree and the only remaining sync point in
@@ -336,19 +356,21 @@ once upstream has the same change.
 
 | Patch | Description |
 |-------|-------------|
-| `ggml_src_ggml-backend.cpp.patch` (part) | [PR #25584](https://github.com/ggml-org/llama.cpp/pull/25584), still open at v0.8.0. When a buffer type has a `max_size` (1 GiB on Vulkan), the allocation of a context's tensors is split across several buffers; when a tensor larger than `max_size` is followed only by views, the zero-sized tail is never planned as a buffer range and those views never get `ggml_backend_view_init()`. The persistent KV stream views (`layer.k_stream`/`v_stream`) then keep `data == NULL`, and the server's state save/restore hits `GGML_ASSERT(tensor->data != NULL && "tensor not allocated")` in `ggml_backend_tensor_get()`. The fix allocates only parent tensors per range and initializes every view in one final pass. Up to b11100 the splitting lived in `ggml-alloc.c` (where the PR applies, as `ggml_src_ggml-alloc.c.patch`); v0.8.0 (#23671) moved it, bug included, into `ggml_backend_buft_alloc_buffer_n_default()` in `ggml-backend.cpp`, so the same fix is now carried there. **Symptom without it:** `llama-server` on Vulkan dies on the *second* request at the default `--parallel 4` (upstream [#29221](https://github.com/ggml-org/llama.cpp/issues/29221); `--parallel 1` is the workaround). Reproduced on an L40S with vanilla b11100, so it is not llamafile-specific; verified fixed on both vanilla and llamafile at b11100. Upstream also files it against #19839, #23737 and #21762. |
+| *(none at v1.1.1)* | [PR #25584](https://github.com/ggml-org/llama.cpp/pull/25584) (Vulkan "tensor not allocated" on state save/restore with views after a tensor larger than the buffer type's `max_size`, upstream #29221) was carried in `ggml_src_ggml-backend.cpp.patch` through v0.8.0. Upstream fixed the same bug differently in v1.1.1 (a89559540: the planner skips zero-sized ranges, `this_size > 0 &&`), so the carried hunks were dropped in favor of upstream's code |
 
 ### Bug Fixes
 
 | Patch | Description |
 |-------|-------------|
 | `ggml_src_ggml-backend-reg.cpp.patch` | Suppresses debug log noise for non-existent backend search paths (irrelevant for llamafile's DSO loading approach). Since v0.8.0 (#28367) a missing path surfaces as a `directory_iterator` `ENOENT`, so only that error is silenced; other enumeration failures are still logged |
-| `src_models_t5.cpp.patch` | Forward-declares the `graph<false>`/`graph<true>` explicit specializations before `build_arch_graph` so clang's `-std=gnu++23` doesn't reject them as specializations after implicit instantiation |
 | `ggml_src_ggml.c.patch` | Makes the `ggml_time_ms()`/`ggml_time_us()` call `ggml_time_init()` lazily. The Windows dylibs link their own copy of `ggml.c`, so the DLL's `timer_freq` is never set by the executable's `ggml_init()` and any `ggml_time_*()` call made from inside the DLL divides by zero (`0xC0000094`, surfaced by Cosmopolitan as SIGFPE). First hit when #1051 enabled `-DGGML_CUDA_USE_GRAPHS`, calling `ggml_time_us()` in `ggml-cuda`. Linux/macOS are unaffected (`clock_gettime`, no static divisor). v0.8.0 (#30969) made the division floating-point, so it no longer traps, but `inf` cast to `int64_t` is undefined (INT64_MIN on x86) and every DLL-side timing would be garbage, so the lazy init is still needed.  |
 
 The same clang `-std=gnu++23` problem used to need patches for `eagle3.cpp` and
 `dflash.cpp`; b11100 defines `build_arch_graph` at the end of both files, after
-the specializations, so those two patches were dropped as obsolete. A new model
+the specializations, so those two patches were dropped as obsolete. `t5.cpp`
+needed one too (forward declarations of its `graph<false>`/`graph<true>`
+constructor specializations); v1.1.1 defines its `build_arch_graph` after them
+as well, and the unpatched file compiles, so that patch was dropped too. A new model
 file that defines `build_arch_graph` before its `graph<...>` specializations
 will reintroduce the error, and wants the same treatment.
 

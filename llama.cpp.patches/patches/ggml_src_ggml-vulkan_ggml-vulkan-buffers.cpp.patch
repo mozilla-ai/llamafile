@@ -1,10 +1,10 @@
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp b/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
 --- a/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
 +++ b/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
-@@ -837,6 +837,7 @@ ggml_backend_buffer_i ggml_backend_vk_buffer_interface = {
-     /* .cpy_tensor      = */ ggml_backend_vk_buffer_cpy_tensor,
-     /* .clear           = */ ggml_backend_vk_buffer_clear,
-     /* .reset           = */ NULL,
+@@ -1059,6 +1059,7 @@ ggml_backend_buffer_i ggml_backend_vk_buffer_interface = {
+     /* .set_tensor_n    = */ ggml_backend_vk_buffer_set_tensor_n,
+     /* .get_tensor_n    = */ ggml_backend_vk_buffer_get_tensor_n,
+     /* .cpy_tensor_n    = */ ggml_backend_vk_buffer_cpy_tensor_n,
 +    /* .free_struct     = */ ggml_backend_vk_buffer_free_struct,
  };
  

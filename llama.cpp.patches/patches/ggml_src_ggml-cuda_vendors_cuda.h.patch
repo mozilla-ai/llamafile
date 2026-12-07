@@ -1,7 +1,7 @@
 diff --git a/ggml/src/ggml-cuda/vendors/cuda.h b/ggml/src/ggml-cuda/vendors/cuda.h
 --- a/llama.cpp/ggml/src/ggml-cuda/vendors/cuda.h
 +++ b/llama.cpp/ggml/src/ggml-cuda/vendors/cuda.h
-@@ -2,7 +2,17 @@
+@@ -2,8 +2,20 @@
  
  #include <cuda_runtime.h>
  #include <cuda.h>
@@ -10,16 +10,19 @@ diff --git a/ggml/src/ggml-cuda/vendors/cuda.h b/ggml/src/ggml-cuda/vendors/cuda
 +// Use TinyBLAS instead of cuBLAS for llamafile
 +// TinyBLAS is a lightweight BLAS implementation that provides
 +// API-compatible replacements for cuBLAS GEMM functions
++// (it has no cuBLASLt counterpart: the FP8 matmul in fp8.cu that needs one is
++// compiled out under GGML_USE_TINYBLAS, which falls back to the cuBLAS path)
 +#include "tinyblas.h"
 +#include "tinyblas-compat.h"
 +#else
  #include <cublas_v2.h>
+ #include <cublasLt.h>
 +#endif // GGML_USE_TINYBLAS
 +
  #include <cuda_bf16.h>
  #include <cuda_fp16.h>
- 
-@@ -21,8 +31,10 @@
+ #include <cstdint>
+@@ -25,8 +37,10 @@ typedef uint32_t ggml_cuda_thread_mask_t;
  
  #if CUDART_VERSION < 11020
  #define CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED CU_DEVICE_ATTRIBUTE_VIRTUAL_ADDRESS_MANAGEMENT_SUPPORTED

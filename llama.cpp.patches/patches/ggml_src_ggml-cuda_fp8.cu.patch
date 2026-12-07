@@ -1,0 +1,12 @@
+diff --git a/ggml/src/ggml-cuda/fp8.cu b/ggml/src/ggml-cuda/fp8.cu
+--- a/llama.cpp/ggml/src/ggml-cuda/fp8.cu
++++ b/llama.cpp/ggml/src/ggml-cuda/fp8.cu
+@@ -1,7 +1,7 @@
+ #include "convert.cuh"
+ #include "fp8.cuh"
+ 
+-#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && CUDART_VERSION >= 11080
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && !defined(GGML_USE_TINYBLAS) && CUDART_VERSION >= 11080
+ 
+ template <typename src_t>
+ struct fp8_abs_src {

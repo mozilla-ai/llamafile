@@ -1,73 +1,50 @@
 diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
 --- a/llama.cpp/tools/server/server-tools.cpp
 +++ b/llama.cpp/tools/server/server-tools.cpp
-@@ -33,6 +33,11 @@
+@@ -41,6 +41,10 @@
  #   include <unistd.h>
  #endif
  
 +#if defined(__COSMOPOLITAN__)
 +#   include <cosmo.h>
-+#   include "llamafile/llamafile.h"
 +#endif
 +
  namespace fs = std::filesystem;
  
  //
-@@ -208,6 +213,21 @@ static tools_io::exec_result run_subprocess(
-         return res;
+@@ -667,6 +671,16 @@ static subprocess_job_result run_job(
+         waitpid(pid, &status, 0);
      }
  
 +#if defined(__COSMOPOLITAN__)
-+    // llamafile: on Windows, cosmopolitan's kill() ends only the shell, and what the shell started keeps
-+    // running and holding the output pipe; a Job Object holds them all (nothing is attached elsewhere)
-+    struct job_guard {
-+        intptr_t job;
-+        ~job_guard() { llamafile_job_close(job); }
-+    } job{llamafile_job_attach(proc.pid())};
++    // on Windows, cosmopolitan's waitpid() reports the child's NT exit code as the wait
++    // status: cosmopolitan programs exit with (code << 8), but a native program such as
++    // cmd.exe exits with the plain code, so a status with its low byte set is taken as a
++    // native code (same decoding as vendor/sheredom/subprocess.h, see llamafile #1066)
++    if (IsWindows()) {
++        res.exit_code = (status & 0xff) ? status : (status >> 8);
++        return res;
++    }
 +#endif
-+    auto end_process = [&]() {
-+#if defined(__COSMOPOLITAN__)
-+        llamafile_job_kill(job.job);
-+#endif
-+        proc.terminate();
-+    };
-+
-     std::atomic<bool> done{false};
-     std::atomic<bool> timed_out{false};
- 
-@@ -216,7 +236,7 @@ static tools_io::exec_result run_subprocess(
-         while (!done.load()) {
-             if (std::chrono::steady_clock::now() >= deadline) {
-                 timed_out.store(true);
--                proc.terminate();
-+                end_process();
-                 return;
-             }
-             std::this_thread::sleep_for(std::chrono::milliseconds(100));
-@@ -268,7 +288,7 @@ static tools_io::exec_result run_subprocess(
-             if (output.size() + len <= max_output) {
-                 output.append(buf, len);
-                 if (on_chunk && !on_chunk(console_output_to_utf8(std::string(buf, len)))) {
--                    proc.terminate();
-+                    end_process();
-                     break;
-                 }
-             } else {
-@@ -1283,6 +1303,13 @@ struct server_tool_exec_shell_command : server_tool {
+     res.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+     return res;
+ }
+@@ -2124,6 +2138,14 @@ struct server_tool_exec_shell_command : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"sh", "-c", command}
-             : std::vector<std::string>{"cmd", "/c", command};
+             : std::vector<std::string>{"cmd", "/d", "/s", "/c", "\"" + command + "\""};
 +#elif defined(__COSMOPOLITAN__)
 +        // one cosmopolitan binary runs on every OS and _WIN32 is never defined, so the host is
 +        // checked at run time; cosmopolitan's posix_spawnp does not try ".exe" on PATH, so the
-+        // name carries it
++        // name carries it. posix_spawnp also builds the Windows command line itself, quoting
++        // each argument, so the command goes as one argument rather than /s and outer quotes
 +        std::vector<std::string> args = IsWindows() && json_value(params, "runtime", std::string()).empty()
-+            ? std::vector<std::string>{"cmd.exe", "/c", command}
++            ? std::vector<std::string>{"cmd.exe", "/d", "/c", command}
 +            : std::vector<std::string>{"sh", "-c", command};
  #else
          std::vector<std::string> args = {"sh", "-c", command};
  #endif
-@@ -1728,6 +1755,11 @@ struct server_tool_get_info : server_tool {
+@@ -2721,6 +2743,11 @@ struct server_tool_get_info : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"uname", "-a"}
              : std::vector<std::string>{"cmd", "/c", "ver"};

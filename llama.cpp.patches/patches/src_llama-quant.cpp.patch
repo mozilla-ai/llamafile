@@ -1,0 +1,18 @@
+diff --git a/src/llama-quant.cpp b/src/llama-quant.cpp
+--- a/llama.cpp/src/llama-quant.cpp
++++ b/llama.cpp/src/llama-quant.cpp
+@@ -23,6 +23,14 @@
+ #include <unordered_map>
+ #include <unordered_set>
+ 
++#ifdef COSMOCC
++// cosmocc 4.0.2's libc declares llround() but does not define it (only
++// lround()), so std::llround fails to link. long is 64 bits on every cosmo
++// target, so std::lround returns the same value. Defined after the includes
++// so the <cmath> declarations are untouched.
++#define llround lround
++#endif
++
+ // result of parsing --tensor-type option
+ // (changes to this struct must be reflected in tools/quantize/quantize.cpp)
+ struct tensor_type_option {

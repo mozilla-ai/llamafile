@@ -145,7 +145,7 @@ if [ "$USE_CUBLAS" = "1" ]; then
     BLAS_DEFINE="-DGGML_USE_CUBLAS"
     EXTRA_INCLUDES=""
     EXTRA_SOURCES=""
-    LINK_LIBS="-lcuda -lcublas"
+    LINK_LIBS="-lcuda -lcublas -lcublasLt"
 else
     BUILD_DIR="${HOME}/.cache/llamafile-cuda-build"
     BLAS_NAME="TinyBLAS"

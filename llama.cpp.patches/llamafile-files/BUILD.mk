@@ -70,8 +70,10 @@ LLAMA_SRCS_CPP := \
 	llama.cpp/src/models/bloom.cpp \
 	llama.cpp/src/models/chameleon.cpp \
 	llama.cpp/src/models/chatglm.cpp \
+	llama.cpp/src/models/clef-omni.cpp \
 	llama.cpp/src/models/clef.cpp \
 	llama.cpp/src/models/clip.cpp \
+	llama.cpp/src/models/clover-moe.cpp \
 	llama.cpp/src/models/codeshell.cpp \
 	llama.cpp/src/models/cogvlm.cpp \
 	llama.cpp/src/models/cohere2.cpp \
@@ -87,10 +89,14 @@ LLAMA_SRCS_CPP := \
 	llama.cpp/src/models/deepseek41.cpp \
 	llama.cpp/src/models/delta-net-base.cpp \
 	llama.cpp/src/models/dflash.cpp \
+	llama.cpp/src/models/dflash2.cpp \
+	llama.cpp/src/models/domyn-edge.cpp \
 	llama.cpp/src/models/dots1.cpp \
 	llama.cpp/src/models/dots3note.cpp \
 	llama.cpp/src/models/dream.cpp \
+	llama.cpp/src/models/dspark.cpp \
 	llama.cpp/src/models/eagle3.cpp \
+	llama.cpp/src/models/ergo.cpp \
 	llama.cpp/src/models/ernie4-5-moe.cpp \
 	llama.cpp/src/models/ernie4-5.cpp \
 	llama.cpp/src/models/eurobert.cpp \
@@ -119,10 +125,17 @@ LLAMA_SRCS_CPP := \
 	llama.cpp/src/models/granite-switch.cpp \
 	llama.cpp/src/models/granite.cpp \
 	llama.cpp/src/models/granite-swa.cpp \
+	llama.cpp/src/models/hy-v4-flash.cpp \
+	llama.cpp/src/models/inkling2-loop.cpp \
+	llama.cpp/src/models/inkling2.cpp \
 	llama.cpp/src/models/k2-horizon.cpp \
+	llama.cpp/src/models/kimi-k31.cpp \
+	llama.cpp/src/models/kokoro.cpp \
 	llama.cpp/src/models/kolibri1.cpp \
 	llama.cpp/src/models/lfm-base.cpp \
 	llama.cpp/src/models/lfm3.cpp \
+	llama.cpp/src/models/lilicorr.cpp \
+	llama.cpp/src/models/limite.cpp \
 	llama.cpp/src/models/maion-coder.cpp \
 	llama.cpp/src/models/mamba-base.cpp \
 	llama.cpp/src/models/grok.cpp \
@@ -154,15 +167,19 @@ LLAMA_SRCS_CPP := \
 	llama.cpp/src/models/mamba2.cpp \
 	llama.cpp/src/models/maple.cpp \
 	llama.cpp/src/models/mellum.cpp \
+	llama.cpp/src/models/metis16.cpp \
 	llama.cpp/src/models/mimo2.cpp \
 	llama.cpp/src/models/minicpm.cpp \
 	llama.cpp/src/models/minicpm3.cpp \
+	llama.cpp/src/models/minicpm5-moe.cpp \
 	llama.cpp/src/models/minimax-01.cpp \
 	llama.cpp/src/models/minimax-m2.cpp \
 	llama.cpp/src/models/minimax-m3.cpp \
+	llama.cpp/src/models/mistral-large4.cpp \
 	llama.cpp/src/models/mistral3.cpp \
 	llama.cpp/src/models/mistral4.cpp \
 	llama.cpp/src/models/modern-bert.cpp \
+	llama.cpp/src/models/moshi.cpp \
 	llama.cpp/src/models/mpt.cpp \
 	llama.cpp/src/models/muse-glimmer.cpp \
 	llama.cpp/src/models/muse-spark.cpp \
@@ -202,7 +219,9 @@ LLAMA_SRCS_CPP := \
 	llama.cpp/src/models/qwen3vl.cpp \
 	llama.cpp/src/models/qwen3vlmoe.cpp \
 	llama.cpp/src/models/qwen4exp.cpp \
+	llama.cpp/src/models/raon1-mini.cpp \
 	llama.cpp/src/models/refact.cpp \
+	llama.cpp/src/models/ricursive.cpp \
 	llama.cpp/src/models/rnd1.cpp \
 	llama.cpp/src/models/rwkv6-base.cpp \
 	llama.cpp/src/models/rwkv6.cpp \
@@ -221,9 +240,13 @@ LLAMA_SRCS_CPP := \
 	llama.cpp/src/models/t5.cpp \
 	llama.cpp/src/models/t5encoder.cpp \
 	llama.cpp/src/models/talkie.cpp \
+	llama.cpp/src/models/tiny-voca.cpp \
 	llama.cpp/src/models/vllm-decision2.cpp \
 	llama.cpp/src/models/wavtokenizer-dec.cpp \
+	llama.cpp/src/models/xing4-0.cpp \
 	llama.cpp/src/models/xverse.cpp \
+	llama.cpp/src/models/zaya1.cpp \
+	llama.cpp/src/models/zonos3.cpp \
 	llama.cpp/src/llama-adapter.cpp \
 	llama.cpp/src/llama-arch.cpp \
 	llama.cpp/src/llama-batch.cpp \
@@ -268,6 +291,7 @@ COMMON_SRCS_CPP := \
 	llama.cpp/common/chat-auto-parser-helpers.cpp \
 	llama.cpp/common/chat-diff-analyzer.cpp \
 	llama.cpp/common/chat-peg-parser.cpp \
+	llama.cpp/common/chat-tts-norm.cpp \
 	llama.cpp/common/chat.cpp \
 	llama.cpp/common/common.cpp \
 	llama.cpp/common/console.cpp \
@@ -292,10 +316,13 @@ COMMON_SRCS_CPP := \
 	llama.cpp/common/ngram-cache.cpp \
 	llama.cpp/common/ngram-map.cpp \
 	llama.cpp/common/ngram-mod.cpp \
+	llama.cpp/common/parsers/apertus.cpp \
 	llama.cpp/common/parsers/harmony-xml.cpp \
+	llama.cpp/common/parsers/inkling.cpp \
 	llama.cpp/common/parsers/k2-horizon.cpp \
 	llama.cpp/common/parsers/llm-jp-harmony.cpp \
 	llama.cpp/common/parsers/muse-spark.cpp \
+	llama.cpp/common/parsers/olala.cpp \
 	llama.cpp/common/parsers/parsers.cpp \
 	llama.cpp/common/parsers/cohere2moe.cpp \
 	llama.cpp/common/parsers/deepseek.cpp \
@@ -368,12 +395,16 @@ o/$(MODE)/llama.cpp/llama.cpp.a: $(LLAMA_CPP_OBJS)
 # ==============================================================================
 
 MTMD_SRCS_CPP := \
-	llama.cpp/tools/mtmd/clip.cpp \
+	llama.cpp/tools/mtmd/mtmd-graph.cpp \
+	llama.cpp/tools/mtmd/mtmd-model.cpp \
+	llama.cpp/tools/mtmd/mtmd-subcontext.cpp \
 	llama.cpp/tools/mtmd/mtmd.cpp \
 	llama.cpp/tools/mtmd/mtmd-helper.cpp \
 	llama.cpp/tools/mtmd/mtmd-helper-gen.cpp \
 	llama.cpp/tools/mtmd/mtmd-audio.cpp \
 	llama.cpp/tools/mtmd/mtmd-image.cpp \
+	llama.cpp/tools/mtmd/models/chatterbox-gen.cpp \
+	llama.cpp/tools/mtmd/models/chatterbox-spkenc.cpp \
 	llama.cpp/tools/mtmd/models/cogvlm.cpp \
 	llama.cpp/tools/mtmd/models/deepseekocr.cpp \
 	llama.cpp/tools/mtmd/models/deepseekocr2.cpp \
@@ -381,7 +412,10 @@ MTMD_SRCS_CPP := \
 	llama.cpp/tools/mtmd/models/conformer.cpp \
 	llama.cpp/tools/mtmd/models/dotsocr.cpp \
 	llama.cpp/tools/mtmd/models/dots3note.cpp \
+	llama.cpp/tools/mtmd/models/drama3-gen.cpp \
 	llama.cpp/tools/mtmd/models/exaone4_5.cpp \
+	llama.cpp/tools/mtmd/models/fish-s2-gen.cpp \
+	llama.cpp/tools/mtmd/models/fish-s2-spkenc.cpp \
 	llama.cpp/tools/mtmd/models/gemma4a.cpp \
 	llama.cpp/tools/mtmd/models/gemma4ua.cpp \
 	llama.cpp/tools/mtmd/models/gemma4uv.cpp \
@@ -390,23 +424,30 @@ MTMD_SRCS_CPP := \
 	llama.cpp/tools/mtmd/models/granite-speech.cpp \
 	llama.cpp/tools/mtmd/models/granite4-vision.cpp \
 	llama.cpp/tools/mtmd/models/hunyuanvl.cpp \
+	llama.cpp/tools/mtmd/models/hy-v4.cpp \
+	llama.cpp/tools/mtmd/models/inkling2v.cpp \
 	llama.cpp/tools/mtmd/models/internvl.cpp \
 	llama.cpp/tools/mtmd/models/kimik25.cpp \
 	llama.cpp/tools/mtmd/models/kimivl.cpp \
+	llama.cpp/tools/mtmd/models/kokoro.cpp \
 	llama.cpp/tools/mtmd/models/lfm3a-gen.cpp \
 	llama.cpp/tools/mtmd/models/lfm3a.cpp \
 	llama.cpp/tools/mtmd/models/lfm3vl.cpp \
 	llama.cpp/tools/mtmd/models/ling3vl.cpp \
 	llama.cpp/tools/mtmd/models/llama4.cpp \
 	llama.cpp/tools/mtmd/models/llava.cpp \
+	llama.cpp/tools/mtmd/models/magevl.cpp \
 	llama.cpp/tools/mtmd/models/mimo-audio.cpp \
 	llama.cpp/tools/mtmd/models/mimovl.cpp \
 	llama.cpp/tools/mtmd/models/minicpmv.cpp \
 	llama.cpp/tools/mtmd/models/minimax-m3.cpp \
 	llama.cpp/tools/mtmd/models/mobilenetv5.cpp \
+	llama.cpp/tools/mtmd/models/moshi.cpp \
 	llama.cpp/tools/mtmd/models/muse-glimmer.cpp \
 	llama.cpp/tools/mtmd/models/muse-spark-audio.cpp \
+	llama.cpp/tools/mtmd/models/music3-gen.cpp \
 	llama.cpp/tools/mtmd/models/nemotron-omni.cpp \
+	llama.cpp/tools/mtmd/models/nemotron-transcribe.cpp \
 	llama.cpp/tools/mtmd/models/nemotron-v2-vl.cpp \
 	llama.cpp/tools/mtmd/models/paddleocr.cpp \
 	llama.cpp/tools/mtmd/models/parakeet.cpp \
@@ -421,12 +462,20 @@ MTMD_SRCS_CPP := \
 	llama.cpp/tools/mtmd/models/qwen3vl.cpp \
 	llama.cpp/tools/mtmd/models/sensenova-u1.cpp \
 	llama.cpp/tools/mtmd/models/siglip.cpp \
+	llama.cpp/tools/mtmd/models/snake-vae.cpp \
 	llama.cpp/tools/mtmd/models/soprano.cpp \
 	llama.cpp/tools/mtmd/models/step3vl.cpp \
+	llama.cpp/tools/mtmd/models/tiny-voca.cpp \
+	llama.cpp/tools/mtmd/models/vibevoice-asr.cpp \
+	llama.cpp/tools/mtmd/models/voxcpm2-gen.cpp \
+	llama.cpp/tools/mtmd/models/voxcpm2-spkenc.cpp \
 	llama.cpp/tools/mtmd/models/voxtral-rt.cpp \
 	llama.cpp/tools/mtmd/models/whisper-enc.cpp \
 	llama.cpp/tools/mtmd/models/yasa2.cpp \
-	llama.cpp/tools/mtmd/models/youtuvl.cpp
+	llama.cpp/tools/mtmd/models/youtuvl.cpp \
+	llama.cpp/tools/mtmd/models/yue2-gen.cpp \
+	llama.cpp/tools/mtmd/models/zonos3-gen.cpp \
+	llama.cpp/tools/mtmd/models/zonos3-spkenc.cpp
 
 # Vendored hashing, linked into mtmd by upstream as vendor::hash. Since b11100
 # mtmd-helper.cpp derives bitmap IDs with hash_sha256_hex() from it, which is
@@ -464,16 +513,17 @@ HTTPLIB_OBJS := $(HTTPLIB_SRCS:%.cpp=o/$(MODE)/%.cpp.o)
 # ==============================================================================
 #
 # Upstream switched from prebuilt bundles in tools/server/public/ to a
-# Svelte/PWA project under tools/ui/, embedded into a generated ui.cpp + ui.h
-# at build time. cosmocc has no JS toolchain, so apply-patches.sh (run by
-# `make setup`) downloads the prebuilt site tarball (dist.tar.gz) from the
-# ggml-org/llama-ui Hugging Face bucket and extracts the whole static site into
-# llama.cpp/tools/ui/dist/, plus a dist/_gzip/ mirror of gzip-compressed files
+# Svelte/PWA project (under tools/ui/ until v0.8.0, under ui/apps/chat/ since),
+# embedded into a generated ui.cpp + ui.h at build time. cosmocc has no JS
+# toolchain, so apply-patches.sh (run by `make setup`) downloads the prebuilt
+# site tarball (dist.tar.gz) from the ggml-org/llama-ui Hugging Face bucket and
+# extracts the whole static site into llama.cpp/ui/apps/chat/dist/ (ignored by
+# upstream's .gitignore), plus a dist/_gzip/ mirror of gzip-compressed files
 # (see fetch-ui-assets.sh).
 #
 # b11100 replaced upstream's standalone tools/ui/embed.cpp with
-# scripts/ui-assets.cmake, which renders tools/ui/ui.{cpp,h}.in inside a CMake
-# build. There is no CMake step here, so ui-embed.sh does that rendering — a
+# scripts/ui-assets.cmake, which renders ui/apps/chat/ui.{cpp,h}.in inside a
+# CMake build. There is no CMake step here, so ui-embed.sh does that rendering — a
 # translation of that script's emit_files(), the same way this file is a
 # translation of llama.cpp's CMake build. It renders upstream's own templates,
 # so the generated interface cannot drift from what server-http.cpp expects.
@@ -483,10 +533,10 @@ HTTPLIB_OBJS := $(HTTPLIB_SRCS:%.cpp=o/$(MODE)/%.cpp.o)
 # with Content-Encoding: gzip; without them, the generated llama_ui_find_asset
 # is a no-op and the UI routes stay unregistered.
 
-UI_DIST       := llama.cpp/tools/ui/dist
+UI_DIST       := llama.cpp/ui/apps/chat/dist
 UI_GEN_DIR    := o/$(MODE)/llama.cpp/tools/ui
 UI_EMBED_SH   := llama.cpp.patches/ui-embed.sh
-UI_TEMPLATES  := llama.cpp/tools/ui/ui.cpp.in llama.cpp/tools/ui/ui.h.in
+UI_TEMPLATES  := llama.cpp/ui/apps/chat/ui.cpp.in llama.cpp/ui/apps/chat/ui.h.in
 UI_CPP_GEN    := $(UI_GEN_DIR)/ui.cpp
 UI_H_GEN      := $(UI_GEN_DIR)/ui.h
 
@@ -532,6 +582,7 @@ TOOL_SERVER_SRCS := \
 	llama.cpp/tools/server/server-decision.cpp \
 	llama.cpp/tools/server/server-models-sched.cpp \
 	llama.cpp/tools/server/server-realtime.cpp \
+	llama.cpp/tools/server/server-slot-sched.cpp \
 	llama.cpp/tools/server/server.cpp \
 	llama.cpp/tools/server/server-chat.cpp \
 	llama.cpp/tools/server/server-common.cpp \
@@ -594,7 +645,16 @@ $(TOOL_PERPLEXITY_OBJS) $(TOOL_BENCH_OBJS) $(TOOL_SERVER_OBJS) $(MTMD_OBJS) \
 $(HTTPLIB_OBJS): \
 	private CPPFLAGS += \
 		-DCPPHTTPLIB_MBEDTLS_SUPPORT \
+		-DCPPHTTPLIB_MBEDTLS_SINGLE_THREADED \
 		-isystem third_party/mbedtls/include
+
+# CPPHTTPLIB_MBEDTLS_SINGLE_THREADED: cpp-httplib >= 0.69 refuses to build
+# against an Mbed TLS without MBEDTLS_THREADING_C, which the vendored mbedtls
+# lacks. The macro only silences that #error (no layout change). Every
+# httplib::SSLClient owns its own entropy/DRBG context, so concurrent
+# downloads stay independent; only SSLServer (--ssl-key-file/--ssl-cert-file)
+# shares one context across HTTP worker threads, as it already did before
+# the check was added upstream.
 
 # Server needs llamafile headers for Metal support.
 # The generated ui.h sits in $(UI_GEN_DIR); the -iquote above lets every

@@ -52,6 +52,9 @@ llama_version=$(git describe --tags --always 2>/dev/null || echo "unknown")
 
 sed -e "s/@GGML_VERSION@/${ggml_version_major}.${ggml_version_minor}.${ggml_version_patch}/g" \
     -e "s/@GGML_BUILD_COMMIT@/${ggml_commit}/g" \
+    -e "s/@GGML_VERSION_MAJOR@/${ggml_version_major}/g" \
+    -e "s/@GGML_VERSION_MINOR@/${ggml_version_minor}/g" \
+    -e "s/@GGML_VERSION_PATCH@/${ggml_version_patch}/g" \
     ggml/src/ggml-version.h.in > ggml/src/ggml-version.h
 
 sed -e "s/@LLAMA_VERSION@/${llama_version}/g" \

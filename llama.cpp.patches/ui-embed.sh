@@ -10,7 +10,7 @@
 # build: upstream generates ui.{cpp,h} with configure_file() at CMake time, and
 # the cosmocc build has no CMake step.
 #
-# It renders *upstream's own* templates, tools/ui/ui.{cpp,h}.in, so the
+# It renders *upstream's own* templates, ui/apps/chat/ui.{cpp,h}.in, so the
 # generated interface (llama_ui_find_asset / llama_ui_get_assets /
 # llama_ui_use_gzip and LLAMA_UI_HAS_ASSETS, all consumed by the unpatched
 # tools/server/server-http.cpp) tracks upstream automatically and cannot drift.
@@ -39,7 +39,7 @@ OUT_H="$2"
 ASSET_DIR="${3:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TEMPLATE_DIR="$SCRIPT_DIR/../llama.cpp/tools/ui"
+TEMPLATE_DIR="$SCRIPT_DIR/../llama.cpp/ui/apps/chat"
 TPL_CPP="$TEMPLATE_DIR/ui.cpp.in"
 TPL_H="$TEMPLATE_DIR/ui.h.in"
 
@@ -66,7 +66,7 @@ mime_from_ext() {
     case "${1##*.}" in
         html)        echo "text/html; charset=utf-8" ;;
         css)         echo "text/css" ;;
-        js)          echo "application/javascript" ;;
+        js|mjs)      echo "application/javascript" ;;
         json)        echo "application/json" ;;
         webmanifest) echo "application/manifest+json" ;;
         svg)         echo "image/svg+xml" ;;

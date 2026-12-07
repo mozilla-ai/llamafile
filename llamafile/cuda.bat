@@ -93,7 +93,7 @@ if "%USE_CUBLAS%"=="1" (
     set "BUILD_DIR=%USERPROFILE%\.cache\llamafile-cuda-cublas-build"
     set "BLAS_NAME=cuBLAS"
     set "BLAS_DEFINE=-DGGML_USE_CUBLAS"
-    set "LINK_LIBS=-lcuda -lcublas"
+    set "LINK_LIBS=-lcuda -lcublas -lcublasLt"
 ) else (
     set "BUILD_DIR=%USERPROFILE%\.cache\llamafile-cuda-build"
     set "BLAS_NAME=TinyBLAS"
