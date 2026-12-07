@@ -184,7 +184,7 @@ Llamafile uses TinyBLAS as a lightweight replacement for cuBLAS, enabling GPU su
 | `ggml_src_ggml-cuda_vendors_cuda.h.patch` | Includes TinyBLAS headers (`tinyblas.h`, `tinyblas-compat.h`) instead of `cublas_v2.h` and `cublasLt.h` (included upstream since v1.1.1) when `GGML_USE_TINYBLAS` is defined; guards backward-compat `CUBLAS_*` defines so they don't conflict with TinyBLAS's own definitions |
 | `ggml_src_ggml-cuda_common.cuh.patch` | Disables BF16 MMA when using TinyBLAS (TinyBLAS would incorrectly interpret BF16 as FP16); excludes `GGML_USE_TINYBLAS` from the two FP8 guards (`CUDART_VERSION >= 11080`) that v1.1.1 added for its cuBLASLt FP8 matmul, which TinyBLAS cannot provide |
 | `ggml_src_ggml-cuda_fp8.cu.patch` | Same FP8 guard in `fp8.cu`, so the cuBLASLt FP8 path is compiled out and FP8 weights go through the regular conversion path |
-| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Disables BF16 in `ggml_cuda_op_mul_mat_cublas` when using TinyBLAS; same FP8 guard around the cuBLASLt dispatch |
+| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Disables BF16 in `ggml_cuda_op_mul_mat_cublas` when using TinyBLAS; same FP8 guard around the cuBLASLt handle teardown in the CUDA context destructor (the FP8 matmul itself is compiled out in `fp8.cu`) |
 
 ### Optional IQ-Quant Exclusion (CUDA)
 
