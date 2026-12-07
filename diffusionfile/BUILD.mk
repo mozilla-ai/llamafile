@@ -100,9 +100,10 @@ o/$(MODE)/diffusionfile/diffusionfile: \
 		o/$(MODE)/stable-diffusion.cpp.patches/sd_math_shim.o \
 		$(DIFFUSIONFILE_LLAMAFILE_OBJS) \
 		$(GGML_OBJS) \
-		$(TINYBLAS_CPU_OBJS)
+		$(TINYBLAS_CPU_OBJS) \
+		$(LLAMAFILE_EXIT_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -lm -o $@
+	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -lm -o $@
 
 # ==============================================================================
 # Main target

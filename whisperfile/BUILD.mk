@@ -120,9 +120,10 @@ o/$(MODE)/whisperfile/whisperfile: \
 		$(WHISPERFILE_OBJS) \
 		o/$(MODE)/whisper.cpp/examples/cli/cli.whisperfile.cpp.o \
 		o/$(MODE)/whisper.cpp/whisper.cpp.a \
-		$(WHISPERFILE_LLAMAFILE_OBJS)
+		$(WHISPERFILE_LLAMAFILE_OBJS) \
+		$(LLAMAFILE_EXIT_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 # ==============================================================================
 # Executable - stream (real-time microphone transcription)

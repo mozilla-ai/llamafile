@@ -375,6 +375,15 @@ o/$(MODE)/llamafile/server.cpp.o: llama.cpp/tools/server/server.cpp
 	$(CXX) $(CXXFLAGS) $(LLAMAFILE_CPPFLAGS) $(LLAMAFILE_SERVER_INCS) -DLLAMA_BUILD_WEBUI -c -o $@ $<
 
 # ==============================================================================
+# Plain exit codes on Windows (#1084)
+# ==============================================================================
+# See llamafile/exit_status.c. An executable takes both or neither: the object
+# without the flag leaves __real__Exit undefined, and the flag without the
+# object leaves __wrap__Exit undefined.
+LLAMAFILE_EXIT_OBJS := o/$(MODE)/llamafile/exit_status.o
+LLAMAFILE_EXIT_LDFLAGS := -Wl,--wrap=_Exit
+
+# ==============================================================================
 # Main executable
 # ==============================================================================
 
@@ -387,9 +396,10 @@ o/$(MODE)/llamafile/llamafile: \
 		o/$(MODE)/llamafile/main.o \
 		o/$(MODE)/llamafile/server.cpp.o \
 		$(LLAMAFILE_OBJS) \
+		$(LLAMAFILE_EXIT_OBJS) \
 		$(LLAMAFILE_DEPS)
 	@mkdir -p $(@D)
-	$(CXX) $(LDFLAGS) -o $@ $(filter %.o %.a,$^) $(LDLIBS)
+	$(CXX) $(LDFLAGS) $(LLAMAFILE_EXIT_LDFLAGS) -o $@ $(filter %.o %.a,$^) $(LDLIBS)
 
 # ==============================================================================
 # Pattern rules for llamafile sources

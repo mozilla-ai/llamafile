@@ -93,9 +93,10 @@ o/$(MODE)/transcribefile/transcribefile: \
 		$(TRANSCRIBEFILE_OBJS) \
 		o/$(MODE)/transcribe.cpp/transcribe.cpp.a \
 		$(TRANSCRIBEFILE_LLAMAFILE_OBJS) \
-		$(LLAMAFILE_METAL_SOURCES)
+		$(LLAMAFILE_METAL_SOURCES) \
+		$(LLAMAFILE_EXIT_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 # ==============================================================================
 # Main Target
