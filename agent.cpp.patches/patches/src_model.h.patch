@@ -12,7 +12,22 @@ diff --git a/src/model.h b/src/model.h
  };
  
  /// Reads a GBNF file into a string for ModelConfig::grammar
-@@ -225,10 +229,10 @@ class Model
+@@ -168,9 +172,13 @@ class Model
+ 
+     // Generate text from pre-tokenized input, only processing new tokens
+     // Uses KV cache efficiently by tracking previously processed tokens
++    // llamafile: when output is given, the generated pieces are also appended
++    // to it with their token ids, which the chat parser needs to recognize
++    // special tokens (llama.cpp #29307)
+     std::string generate_from_tokens(
+       const std::vector<llama_token>& all_tokens,
+-      const ResponseCallback& callback = nullptr);
++      const ResponseCallback& callback = nullptr,
++      common_chat_input* output = nullptr);
+ 
+     // Tokenize a prompt string into tokens
+     // Returns empty vector on failure
+@@ -225,10 +233,10 @@ class Model
  
      std::shared_ptr<ModelWeights> weights_;
      llama_context* ctx_ = nullptr;
@@ -27,7 +42,7 @@ diff --git a/src/model.h b/src/model.h
      // Owning handles for this Model's LoRA adapters, in ModelConfig::loras
      // order. Set on this Model's context only, so different Model instances
      // sharing the same ModelWeights can carry independent adapters.
-@@ -236,10 +240,6 @@ class Model
+@@ -236,10 +244,6 @@ class Model
      std::vector<llama_token> processed_tokens_; // Track tokens in KV cache
      int n_past_ = 0;                            // Track position in KV cache
      ModelConfig config_;

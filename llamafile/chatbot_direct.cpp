@@ -43,7 +43,7 @@ public:
         // Check if we should use chat parsing (for think mode models)
         const bool use_chat_parser =
             g_chat_syntax.format != COMMON_CHAT_FORMAT_CONTENT_ONLY;
-        std::string raw_output;
+        common_chat_input raw_output;  // output text with its token ids
         common_chat_msg prev_msg;
 
         for (;;) {
@@ -60,8 +60,8 @@ public:
 
             if (use_chat_parser) {
                 std::string token_str = token_to_piece(g_ctx, id, true);
-                raw_output += token_str;
-                auto msg = common_chat_parse(common_chat_input(raw_output), true, g_chat_syntax);
+                raw_output.append(token_str, id);
+                auto msg = common_chat_parse(raw_output, true, g_chat_syntax);
                 auto diffs = common_chat_msg_diff::compute_diffs(prev_msg, msg);
 
                 for (const auto &diff : diffs) {

@@ -295,6 +295,11 @@ int main(int argc, char **argv) {
                 // inputs.reasoning_format above) comes built in chat_params.
                 g_chat_syntax = common_chat_parser_params(chat_params);
                 g_chat_syntax.parser = std::move(chat_params.parser);
+                // The parser matches a special token only where the input
+                // carries its id (llama.cpp #29307): tokenize the generation
+                // prompt; chatbot_direct.cpp feeds the output with its ids.
+                g_chat_syntax.generation_prompt = common_chat_input_tokenize(
+                    llama_model_get_vocab(g_model), chat_params.generation_prompt);
 
                 // Print detected format
                 if (!FLAG_nologo && g_chat_syntax.format != COMMON_CHAT_FORMAT_CONTENT_ONLY) {
