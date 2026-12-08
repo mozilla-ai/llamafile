@@ -387,7 +387,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -288,28 +453,218 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+@@ -288,28 +453,216 @@ Model::generate(const std::vector<common_chat_msg>& messages,
      inputs.tools = tools;
      inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
      inputs.add_generation_prompt = true;
@@ -401,23 +401,21 @@ diff --git a/src/model.cpp b/src/model.cpp
      auto params =
        common_chat_templates_apply(weights_->get_templates(), inputs);
  
-+    // llamafile: when the chat template provides a tool-calling grammar
-+    // (or preserved tokens / triggers), re-init the sampler with it so
-+    // generation is constrained to syntactically valid tool calls. Mirrors
-+    // llama-server's wiring. An explicit user grammar in ModelConfig takes
-+    // precedence; it is rebuilt every call because common_sampler_reset()
-+    // resets the chain but not the grammar, and a grammar that completed on
-+    // the last turn would only allow EOG on this one.
-+    if (!config_.grammar.empty()) {
-+        common_params_sampling sp = sampling_params(config_);
-+        common_sampler* sampler = init_sampler(
-+          weights_->get_model(), sp,
-+          "failed to initialize sampler (bad GBNF grammar?)");
-+        common_sampler_free(sampler_);
-+        sampler_ = sampler;
-+    } else if (!params.grammar.empty() || !params.grammar_triggers.empty() ||
-+               !params.preserved_tokens.empty()) {
-+        common_params_sampling sp = sampling_params(config_);
++    // llamafile: re-init the sampler every call, with this turn's grammar.
++    // common_sampler_reset() resets the chain but not the grammar: a grammar
++    // that completed on the last turn would only allow EOG on this one, and
++    // a turn without a grammar would keep the last turn's. An explicit user
++    // grammar in ModelConfig takes precedence. Otherwise, when the chat
++    // template provides a tool-calling grammar (or preserved tokens /
++    // triggers), generation is constrained to syntactically valid tool
++    // calls. Mirrors llama-server's wiring.
++    common_params_sampling sp = sampling_params(config_);
++    const char* sampler_error =
++      "failed to initialize sampler (bad GBNF grammar?)";
++    if (config_.grammar.empty() &&
++        (!params.grammar.empty() || !params.grammar_triggers.empty() ||
++         !params.preserved_tokens.empty())) {
++        sampler_error = "failed to initialize tool-call sampler";
 +        sp.generation_prompt = params.generation_prompt;
 +        sp.grammar = { COMMON_GRAMMAR_TYPE_TOOL_CALLS, params.grammar };
 +        sp.grammar_lazy = params.grammar_lazy;
@@ -474,14 +472,14 @@ diff --git a/src/model.cpp b/src/model.cpp
 +                sp.grammar_triggers.push_back(t);
 +            }
 +        }
-+
-+        // Swap only once the new sampler exists: if init throws, sampler_
-+        // must still be the live one that ~Model frees.
-+        common_sampler* sampler = init_sampler(
-+          weights_->get_model(), sp, "failed to initialize tool-call sampler");
-+        common_sampler_free(sampler_);
-+        sampler_ = sampler;
 +    }
++
++    // Swap only once the new sampler exists: if init throws, sampler_
++    // must still be the live one that ~Model frees.
++    common_sampler* sampler =
++      init_sampler(weights_->get_model(), sp, sampler_error);
++    common_sampler_free(sampler_);
++    sampler_ = sampler;
 +
      // Tokenize the prompt
 -    std::vector<llama_token> prompt_tokens = tokenize(params.prompt);
@@ -617,7 +615,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -317,13 +672,17 @@ parse_response(const common_chat_params& params,
+@@ -317,13 +670,17 @@ parse_response(const common_chat_params& params,
                 const std::string& response,
                 std::optional<common_chat_format> format_override)
  {
@@ -638,7 +636,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  {
      const llama_vocab* vocab = weights_->get_vocab();
      std::string response{};
-@@ -338,10 +697,16 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -338,10 +695,16 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          common_prefix++;
      }
  
@@ -657,7 +655,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          processed_tokens_.resize(common_prefix);
          n_past_ = common_prefix;
      }
-@@ -370,15 +735,15 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -370,15 +733,15 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          i += batch_size;
      }
  
@@ -667,7 +665,7 @@ diff --git a/src/model.cpp b/src/model.cpp
 -        llama_sampler_reset(grammar_sampler_);
 -    }
 +    // Reset the sampler chain before each turn. This leaves the grammar
-+    // alone; generate() rebuilds the sampler when a grammar must restart.
++    // alone; generate() rebuilds the sampler for each turn.
 +    common_sampler_reset(sampler_);
  
      llama_token new_token_id{};
@@ -679,7 +677,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  
          if (llama_vocab_is_eog(vocab, new_token_id)) {
              break;
-@@ -396,6 +761,9 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -396,6 +759,9 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
              callback(piece);
          }
          response += piece;
