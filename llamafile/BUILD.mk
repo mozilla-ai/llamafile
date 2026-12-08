@@ -72,6 +72,7 @@ LLAMAFILE_CPPFLAGS := \
 # (repo-rooted internal includes, cosmo-extension macros).
 LLAMAFILE_HTTPLIB_TLS_FLAGS := \
 	-DCPPHTTPLIB_MBEDTLS_SUPPORT \
+	-DCPPHTTPLIB_MBEDTLS_SINGLE_THREADED \
 	-isystem third_party/mbedtls/include \
 	-iquote . \
 	-mcosmo
@@ -256,6 +257,7 @@ LLAMAFILE_SERVER_SUPPORT_OBJS := \
 	o/$(MODE)/llama.cpp/tools/server/server-queue.cpp.o \
 	o/$(MODE)/llama.cpp/tools/server/server-realtime.cpp.o \
 	o/$(MODE)/llama.cpp/tools/server/server-schema.cpp.o \
+	o/$(MODE)/llama.cpp/tools/server/server-slot-sched.cpp.o \
 	o/$(MODE)/llama.cpp/tools/server/server-stream.cpp.o \
 	o/$(MODE)/llama.cpp/tools/server/server-task.cpp.o \
 	o/$(MODE)/llama.cpp/tools/server/server-tools.cpp.o \
@@ -327,6 +329,7 @@ LLAMAFILE_METAL_SOURCES := \
 	o/$(MODE)/llama.cpp/ggml/src/ggml-metal/kernels/gated_delta_net.metal.zip.o \
 	o/$(MODE)/llama.cpp/ggml/src/ggml-metal/kernels/misc.metal.zip.o \
 	o/$(MODE)/llama.cpp/ggml/src/ggml-metal/kernels/mul_mm.metal.zip.o \
+	o/$(MODE)/llama.cpp/ggml/src/ggml-metal/kernels/mul_mm_tensor.metal.zip.o \
 	o/$(MODE)/llama.cpp/ggml/src/ggml-metal/kernels/mul_mv.metal.zip.o \
 	o/$(MODE)/llama.cpp/ggml/src/ggml-metal/kernels/mul_mv_mma.metal.zip.o \
 	o/$(MODE)/llama.cpp/ggml/src/ggml-metal/kernels/norm.metal.zip.o \

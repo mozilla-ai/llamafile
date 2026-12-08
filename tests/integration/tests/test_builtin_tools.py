@@ -5,17 +5,20 @@ process. On Windows they used to fail every time ("failed to spawn process",
 issue #1066): the cosmopolitan build never defines _WIN32, so it took the POSIX
 branch and asked for `sh` / `uname`, which a stock Windows install does not
 have. Once that was fixed, exit codes from native Windows programs were also
-misreported (`exit 3` came back as 1, `exit 128` as 0). The requests below are
-written to pass on every host OS: `echo` and `exit` exist in both `sh -c` and
-`cmd.exe /c`.
+misreported (`exit 3` came back as 1, `exit 128` as 0), and cmd.exe got every
+quote in the command tripled (`echo "a b"` printed each quote three times),
+because cosmopolitan quotes the arguments it passes to a Windows program. The
+requests below are written to pass on every host OS: `echo` and `exit` exist
+in both `sh -c` and `cmd.exe /c`.
 
 The server runs with --unsecure because the default CPU-server sandbox on
 Linux and OpenBSD blocks process creation (see docs/built-in-tools.md).
 
 On Windows a timed-out command must also take down what it started:
-Cosmopolitan's kill() there ends only cmd.exe, and a program it started kept
-running and holding the output pipe, so the call returned only when that
-program ended. The server puts the command in a Job Object and ends the job.
+Cosmopolitan's kill() there ends only the process it is given (NT has no
+process groups), so what cmd.exe started kept running; with llama.cpp v0.8.0
+it also held the output pipe, so the call returned only when it ended. The
+server puts the command in a Job Object and ends the job.
 """
 
 import random
@@ -83,6 +86,16 @@ class TestBuiltinProcessTools:
                 timeouts.http_request,
             )
             assert "[exit code: 3]" in failed.get("plain_text_response", ""), failed
+
+            # the quotes reach the shell as written, with `&` and `|` inside them
+            # taken literally: sh drops the quotes, cmd's echo prints them
+            quoted = _call_tool(
+                server_port, "exec_shell_command", {"command": 'echo "a  b" "c & d | e"'},
+                timeouts.http_request,
+            )
+            lines = quoted.get("plain_text_response", "").splitlines()
+            assert lines and lines[0].strip() in ('a  b c & d | e', '"a  b" "c & d | e"'), quoted
+            assert "[exit code: 0]" in lines, quoted
 
             info = _call_tool(server_port, "get_info", {}, timeouts.http_request)
             assert info.get("os") not in (None, "", "unknown"), info

@@ -33,8 +33,17 @@ Backend selection is done via transcribe.cpp's `--backend` flag
 
 | backend | status |
 |---|---|
-| metal | supported on macOS/Apple Silicon |
+| metal | temporarily disabled (see below): `--backend auto` runs on CPU, `--backend metal` fails |
 | vulkan, cuda | not wired up yet (follow-up work) |
+
+**Metal is temporarily disabled.** llama.cpp v1.1.1 (ggml 1.2.0) changed
+the backend interface structs and the `ggml_op` numbering beyond what the
+alignment patches below cover, so a dylib built from its sources crashes
+transcribe.cpp's ggml 0.26 on model load. `--backend auto` runs on CPU,
+and `--backend metal` exits with status 1 (`metal backend requested but
+not available`). The description below applies once Metal is re-enabled
+(`kMetalEnabled` in `transcribefile/main.cpp`), together with a
+transcribe.cpp whose ggml matches llama.cpp's.
 
 Metal uses llamafile's runtime loader (`llamafile/metal.c`): on first use
 the bundled ggml Metal sources are extracted from the executable's zip
@@ -94,7 +103,9 @@ tests/transcribefile_smoke.sh o//transcribefile/transcribefile
 Model-free probes always run; set `TRANSCRIBEFILE_PARAKEET_GGUF` to a
 parakeet GGUF to enable the end-to-end layer, and on Apple Silicon a
 third layer checks that Metal is selected and produces transcripts
-identical to the CPU backend.
+identical to the CPU backend. While Metal is disabled (see above) no
+Metal device is registered, so that layer is skipped on Apple Silicon
+too ("SKIP metal: no metal device registered").
 
 ## How it fits together
 

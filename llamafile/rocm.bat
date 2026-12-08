@@ -95,7 +95,6 @@ if not exist "%HIPCC%" (
 
 :: -------- AMD GPU architecture targets --------
 :: gfx906:  Vega 20 (Radeon VII, MI50)
-:: gfx942:  CDNA3 (AMD Instinct MI300X/MI300A)
 :: gfx1030: RDNA2 (RX 6900 XT, RX 6800 series)
 :: gfx1031: RDNA2 (RX 6700 series)
 :: gfx1032: RDNA2 (RX 6600 series)
@@ -103,14 +102,16 @@ if not exist "%HIPCC%" (
 :: gfx1101: RDNA3 (RX 7800 series)
 :: gfx1102: RDNA3 (RX 7600 series)
 :: gfx1103: RDNA3 (RX 7000 mobile)
+:: gfx942 (CDNA3, Instinct MI300) is left out on Windows, though rocm.sh builds it:
+:: the Windows HIP SDK supports Radeon GPUs only, and ROCm 7.1's clang crashes
+:: compiling gated-delta-net-mma.cu for it (the CDNA path of llama.cpp #31327).
 :: ARCH_FLAGS can be overridden via the OFFLOAD_ARCH env var, e.g.
-::   set "OFFLOAD_ARCH=--offload-arch=gfx942" ^& llamafile\rocm.bat  (single-arch fast build)
+::   set "OFFLOAD_ARCH=--offload-arch=gfx1100" ^& llamafile\rocm.bat  (single-arch fast build)
 if defined OFFLOAD_ARCH (
     set "ARCH_FLAGS=%OFFLOAD_ARCH%"
 ) else (
     set "ARCH_FLAGS="
     set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx906"
-    set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx942"
     set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx1030"
     set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx1031"
     set "ARCH_FLAGS=!ARCH_FLAGS! --offload-arch=gfx1032"
@@ -143,8 +144,8 @@ set "COMMON_FLAGS=%COMMON_FLAGS% -DGGML_USE_HIP=1 -DGGML_USE_TINYBLAS=1 -DGGML_H
 :: sync with FA_TYPES / FA_DEFAULT_COMBINATIONS in llamafile/build-functions.sh.
 :: (The informational GGML_CUDA_FA_QUANTS string macro is #ifdef-guarded and is
 :: not set here, to avoid quoting it through cmd.)
-set "FA_TYPES=Q4_0 Q4_1 Q5_0 Q5_1 Q8_0 BF16 F16"
-set "FA_COMBINATIONS=Q4_0-Q4_0 Q8_0-Q8_0 F16-F16 BF16-BF16"
+set "FA_TYPES=Q4_0 Q4_1 Q5_0 Q5_1 Q8_0 BF16 F16 F8_E4M3"
+set "FA_COMBINATIONS=Q4_0-Q4_0 Q8_0-Q8_0 F16-F16 BF16-BF16 F8_E4M3-F8_E4M3"
 for %%v in (%FA_TYPES%) do for %%k in (%FA_TYPES%) do (
     set "FA_COMPILED=0"
     for %%c in (!FA_COMBINATIONS!) do if /i "%%c"=="%%k-%%v" set "FA_COMPILED=1"
@@ -220,8 +221,8 @@ for %%f in ("%GGML_CUDA_DIR%\*.cu") do (
 )
 
 :: Template-instances sources (mirror rocm.sh collect_gpu_sources: include all
-:: fattn-mma / fattn-tile / mmf / mmq instances, but only the 4 default fattn-vec
-:: quant combos -- f16-f16, q4_0-q4_0, q8_0-q8_0, bf16-bf16 -- to match upstream
+:: fattn-mma / fattn-tile / mmf / mmq instances, but only the 5 default fattn-vec
+:: quant combos -- f16-f16, q4_0-q4_0, q8_0-q8_0, bf16-bf16, f8_e4m3-f8_e4m3 -- to match upstream
 :: CMake defaults and keep the DLL size down)
 for %%f in (
     "%GGML_CUDA_DIR%\template-instances\fattn-mma-*.cu"
@@ -232,6 +233,7 @@ for %%f in (
     "%GGML_CUDA_DIR%\template-instances\fattn-vec-instance-q4_0-q4_0.cu"
     "%GGML_CUDA_DIR%\template-instances\fattn-vec-instance-q8_0-q8_0.cu"
     "%GGML_CUDA_DIR%\template-instances\fattn-vec-instance-bf16-bf16.cu"
+    "%GGML_CUDA_DIR%\template-instances\fattn-vec-instance-f8_e4m3-f8_e4m3.cu"
 ) do (
     if exist "%%f" (
         set /a COUNT+=1

@@ -55,6 +55,18 @@ identical except two things, one patch each:
    aborts every model that runs greedy argmax on the GPU (moonshine,
    canary and qwen3-asr, for instance).
 
+**Metal is disabled again since llama.cpp v1.1.1** (ggml 1.2.0), whose
+boundary moved past what these two patches cover: `ggml_backend_buffer_i`
+gained `set_tensor_n`/`get_tensor_n`/`cpy_tensor_n` (transcribefile
+crashed with SIGBUS in `ggml_backend_buffer_get_alignment` on model load),
+the graph-optimize params gained `add_scratch`, `enum ggml_op` dropped
+`ADD1`/`DIAG_MASK_INF`/`DIAG_MASK_ZERO` and added `SLEEP`/`SIGMOID_BACK`,
+`enum ggml_type` gained `GGML_TYPE_F8_E4M3`, and `ggml-impl.h` changed.
+The patches are kept, inert on the CPU path, for when Metal is re-enabled
+(`kMetalEnabled` in `transcribefile/main.cpp`): either with a
+transcribe.cpp that vendors ggml >= 1.2.0, or with alignment patches that
+also cover the differences above (the re-check below lists them).
+
 What these patches do **not** do is make transcribe.cpp's ggml *be*
 0.28. They only cover the differences found so far; GPU support for
 transcribe.cpp models is "best effort" until transcribe.cpp itself

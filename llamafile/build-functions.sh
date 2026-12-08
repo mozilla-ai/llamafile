@@ -105,15 +105,15 @@ setup_build_dir() {
 #            for the default TinyBLAS build; empty for the --cublas build)
 #       $3 = NO_IQ_QUANTS (optional, "1" to exclude IQ quant MMQ templates)
 #       $4 = FA_ALL_QUANTS (optional, "1" to compile every fattn-vec quant combo
-#            instead of the default four; mirrors upstream's
+#            instead of the default five; mirrors upstream's
 #            GGML_CUDA_FA_QUANTS=all)
 # Sets: CUDA_SOURCES, NUM_SOURCES, CUDA_FA_DEFINES (append the last to the
 #       compiler flags -- fattn.cu does not compile without it)
 # The K-V types fattn.cu knows about, and the combinations compiled by default.
 # Both mirror ggml/CMakeLists.txt's GGML_CUDA_FA_QUANTS default and the FA_TYPES
 # list in ggml/cmake/common.cmake -- keep in sync on a llama.cpp bump.
-FA_TYPES="q4_0 q4_1 q5_0 q5_1 q8_0 bf16 f16"
-FA_DEFAULT_COMBINATIONS="q4_0-q4_0 q8_0-q8_0 f16-f16 bf16-bf16"
+FA_TYPES="q4_0 q4_1 q5_0 q5_1 q8_0 bf16 f16 f8_e4m3"
+FA_DEFAULT_COMBINATIONS="q4_0-q4_0 q8_0-q8_0 f16-f16 bf16-bf16 f8_e4m3-f8_e4m3"
 
 collect_gpu_sources() {
     local ggml_cuda_dir="$1"

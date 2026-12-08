@@ -12,7 +12,50 @@ diff --git a/src/model.h b/src/model.h
  };
  
  /// Reads a GBNF file into a string for ModelConfig::grammar
-@@ -225,10 +229,10 @@ class Model
+@@ -65,12 +69,27 @@ load_grammar_file(const std::string& grammar_path);
+ ///        auto-detected params.format
+ /// @throws agent_cpp::ModelError if the response does not match the expected
+ ///         format
++/// llamafile: since llama.cpp v1.1.1 (#29307) the parser matches a special
++/// token (Qwen3.5's <tool_call>, ...) only where its input carries the token
++/// id. Plain text therefore suits templates initialized without a model; for
++/// a model's templates, use the overload with token ids below.
+ common_chat_msg
+ parse_response(
+   const common_chat_params& params,
+   const std::string& response,
+   std::optional<common_chat_format> format_override = std::nullopt);
+ 
++/// llamafile: parse_response() for templates initialized with a model.
++/// @param response the generated pieces with their token ids, as
++///        Model::generate_from_tokens() collects them in its output argument
++/// @param vocab the model's vocabulary, to tokenize the generation prompt
++common_chat_msg
++parse_response(
++  const common_chat_params& params,
++  const common_chat_input& response,
++  const llama_vocab* vocab,
++  std::optional<common_chat_format> format_override = std::nullopt);
++
+ // Forward declaration
+ class Model;
+ 
+@@ -168,9 +187,13 @@ class Model
+ 
+     // Generate text from pre-tokenized input, only processing new tokens
+     // Uses KV cache efficiently by tracking previously processed tokens
++    // llamafile: when output is given, the generated pieces are also appended
++    // to it with their token ids, which the chat parser needs to recognize
++    // special tokens (llama.cpp #29307)
+     std::string generate_from_tokens(
+       const std::vector<llama_token>& all_tokens,
+-      const ResponseCallback& callback = nullptr);
++      const ResponseCallback& callback = nullptr,
++      common_chat_input* output = nullptr);
+ 
+     // Tokenize a prompt string into tokens
+     // Returns empty vector on failure
+@@ -225,10 +248,10 @@ class Model
  
      std::shared_ptr<ModelWeights> weights_;
      llama_context* ctx_ = nullptr;
@@ -27,7 +70,7 @@ diff --git a/src/model.h b/src/model.h
      // Owning handles for this Model's LoRA adapters, in ModelConfig::loras
      // order. Set on this Model's context only, so different Model instances
      // sharing the same ModelWeights can carry independent adapters.
-@@ -236,10 +240,6 @@ class Model
+@@ -236,10 +259,6 @@ class Model
      std::vector<llama_token> processed_tokens_; // Track tokens in KV cache
      int n_past_ = 0;                            // Track position in KV cache
      ModelConfig config_;

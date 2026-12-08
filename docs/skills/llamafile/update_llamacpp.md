@@ -143,7 +143,8 @@ Make the submodule build and work against the new upstream, editing files
   renames. Drive this from drift recon:
   `cd llama.cpp && git diff --stat --summary $OLD_ID..$COMMIT_ID -- src/ common/ ggml/ tools/ ':(exclude)tools/ui'`
   (exclude `tools/ui` — the web UI ships via `fetch-ui-assets.sh`, not patches or
-  BUILD.mk, and its churn otherwise dominates the diff)
+  BUILD.mk, and its churn otherwise dominates the diff; since v1.1.1 the UI
+  lives in top-level `ui/apps/chat/`, outside these paths anyway)
   and cross-check against `llama.cpp/CMakeLists.txt` (the `src/models/` and
   `tools/mtmd/models/` dirs are globbed there, so *every* new `.cpp` is a real
   TU). A new source usually has to be listed in **more than one place** — see the
@@ -275,7 +276,9 @@ to surface during your testing:
     `tools/server/*` (or mtmd) source must be added to **both**; missing the
     second is a link-time `undefined reference` that only shows at the
     `verify-clean` link step, not as a compile error (this bump:
-    `server-schema.cpp`).
+    `server-schema.cpp`). `agentfile/BUILD.mk` has a third explicit list,
+    `AGENTFILE_SERVER_OBJS` (the server-tools objects plus whatever they
+    reach): v1.1.1 needed `server-stream.cpp` and `server-task.cpp` there.
   - **GPU runtime build scripts** — the host build never exercises them (GPU DSOs
     compile at runtime on the target). The cuda/rocm scripts collect sources by
     glob (`collect_gpu_sources` over `ggml-cuda/*.cu`) and `vulkan.sh` globs
@@ -283,22 +286,77 @@ to surface during your testing:
     covers any new **subdir** / non-globbed path, and mirror anything explicit
     into `build-functions.sh`, `cuda.sh`/`.bat`, `rocm.sh`/`.bat`,
     `vulkan.sh`/`.bat`, and the Metal runtime-compile bundle.
-  - **`fetch-ui-assets.sh` ↔ `tools/ui/embed.cpp`** — fetch's required-asset
-    check must mirror embed.cpp's `required_check[]` (see Web UI below).
+    Flash attention is the one CMake-generated piece: `fattn.cu` tests a
+    `GGML_CUDA_FA_<K>_<V>` macro for **every** K/V type pair, which upstream's
+    `ggml_cuda_fattn_instances()` in `ggml/cmake/common.cmake` defines from its
+    `FA_TYPES` list and the `GGML_CUDA_FA_QUANTS` default in
+    `ggml/CMakeLists.txt`. Compare both with `FA_TYPES` /
+    `FA_DEFAULT_COMBINATIONS` in `build-functions.sh` and the `FA_TYPES` /
+    `FA_COMBINATIONS` / fattn-vec file lists in `cuda.bat`,
+    `cuda_parallel.bat`, `rocm.bat` and `rocm_parallel.bat` (v1.1.1 added
+    `f8_e4m3`; a missing type is `identifier "GGML_CUDA_FA_..." is undefined`).
+    Build at least `cuda.sh` on a Linux box before calling a sync done.
+  - **`fetch-ui-assets.sh` ↔ `scripts/ui-assets.cmake`** — fetch's
+    `ui_missing_assets` must mirror upstream's `ui_missing_assets` /
+    `ui_validate_assets` (upstream's `tools/ui/embed.cpp` is gone since b11100;
+    see Web UI below and `llama.cpp.patches/README.md`).
 - **Web UI shipping** changes upstream most cycles, but the *structure* is
-  durable: the embed + serve halves are **upstream** files — `tools/ui/embed.cpp`
-  and `tools/server/server-http.cpp` — which llamafile patches **neither** (they
-  usually already handle the new format). Only **two llamafile glue pieces** ever
-  need touching: `fetch-ui-assets.sh` (download/verify/extract the assets) and
-  the UI block in `llamafile-files/BUILD.mk` (invoke `embed`). Each bump, re-read
-  embed.cpp's CLI and its `required_check[]` and make fetch match — the interface
-  drifts: b9747 changed `embed` from `<name> <path>` pairs to
-  `<out_cpp> <out_h> [<asset_dir>]` (recursive over a dir), and moved the HF
-  bucket from 4 flat files to a SvelteKit `dist.tar.gz` of hashed
-  `_app/immutable/*`. fetch now extracts the tarball and builds a `dist/_gzip/`
-  mirror so embed emits gzip-encoded assets (binary growth ~5MB vs ~17MB raw).
-  Symptom of a missed bump: `fetch-ui-assets.sh` 404s and the server builds
-  UI-less (degrades gracefully — easy to not notice).
+  durable. The serve half is upstream's `tools/server/server-http.cpp`, which
+  llamafile does not patch: it serves what the generated `ui.{cpp,h}` embed.
+  Upstream renders those from its own templates, `ui.{cpp,h}.in` (in
+  `ui/apps/chat/` since v1.1.1), with `scripts/ui-assets.cmake`; its old
+  `tools/ui/embed.cpp` is gone since b11100. The cosmocc build has no CMake
+  step, so **three llamafile glue pieces** stand in for that script:
+  `fetch-ui-assets.sh` (downloads, verifies and extracts the HF `dist.tar.gz`,
+  checks the tree with `ui_missing_assets`, and builds a `dist/_gzip/` mirror
+  so the assets are embedded gzip-encoded: ~5MB of binary growth vs ~17MB
+  raw), `ui-embed.sh` (a translation of the cmake script's `emit_files()` that
+  fills the templates' `@...@` placeholders) and the UI block in
+  `llamafile-files/BUILD.mk` (runs `ui-embed.sh`). Each bump, diff
+  `scripts/ui-assets.cmake` and the templates against the old tag:
+  - `ui_missing_assets()` / `ui_validate_assets()` changed: update
+    `ui_missing_assets` in `fetch-ui-assets.sh` to match. It is the only
+    completeness check, as `ui-embed.sh` embeds whatever it is given.
+  - `emit_files()` or the templates' placeholders changed: update
+    `ui-embed.sh`.
+  - The HF bucket layout or the UI directory moved: update
+    `fetch-ui-assets.sh` and the `UI_*` paths in `BUILD.mk` (v1.1.1 moved the
+    UI from `tools/ui/` to `ui/apps/chat/`).
+  Details are in the web UI section of `llama.cpp.patches/README.md`. Symptom
+  of a missed bump: `fetch-ui-assets.sh` 404s or rejects the tree, and the
+  server builds UI-less. That degrades gracefully, so it is easy to miss:
+  check `make setup` for the `fetched + extracted UI assets` line.
+- **Other consumers of llama.cpp's ggml.** `stable-diffusion.cpp` compiles
+  against llama.cpp's ggml headers, so an API ggml prunes breaks it (v1.1.1:
+  `ggml_mul_mat_set_prec`/`ggml_flash_attn_ext_set_prec` → `ggml_prec_set_acc`,
+  carried in `stable-diffusion.cpp.patches`). `transcribefile`'s Metal dylib is
+  built from llama.cpp's ggml-metal but runs graphs from transcribe.cpp's own
+  ggml: run the re-check in `transcribe.cpp.patches/README.md` and test
+  `transcribefile --backend metal` with an empty `HOME`; if the boundary drifted,
+  set `kMetalEnabled = false` in `transcribefile/main.cpp` (v0.8.0 and v1.1.1
+  both did) until transcribe.cpp catches up. `agentfile`'s tools subclass
+  `server_tool`, so an `invoke()` signature change fails there first.
+- **Cosmopolitan libc gaps**: a libm function cosmocc declares but does not
+  define links fine in `llamafile` (if its object is never pulled) and fails in
+  another tool (v1.1.1: `llround` in `llama-quant.cpp`, so `llama-quantize`).
+  Build *all* targets, not just `o//llamafile/llamafile`.
+- **Cosmopolitan thread stacks are 80 KiB**: `std::thread`, `std::async` and a
+  default pthread get 81,920 bytes (glibc gives 8 MiB, macOS 512 KiB), so an
+  overflow upstream never sees can crash llamafile. Suspect it when upstream
+  moves work onto a worker thread (callbacks that build JSON or log, especially
+  under httplib's redirect chain). Symptom: SIGSEGV on Linux, SIGBUS on macOS,
+  with the fault address in the guard page right below a 0x14000-byte stack.
+  v1.1.1's download-progress callback (#32398) hit it: `--server -hf` crashed,
+  and `common_download.cpp.patch` now gives each download an 8 MiB stack, as
+  `llamafile/main.cpp` does for the TUI thread. Run the `online` integration
+  tests on at least one platform: deselecting them hid this one on macOS. To
+  get a backtrace on macOS, launch under lldb (attaching fails):
+  `lldb -- ~/.ape-1.10 <abs path to APE> <args>`, then symbolize the frames
+  with `.cosmocc/4.0.2/bin/aarch64-linux-cosmo-addr2line -f -C -e
+  o//llamafile/llamafile.aarch64.elf` (return addresses minus 4).
+- **cpp-httplib vs the vendored Mbed TLS** (2.x fork, no `MBEDTLS_THREADING_C`):
+  new httplib versions add compile-time checks against it (v1.1.1: the
+  threading check, silenced with `CPPHTTPLIB_MBEDTLS_SINGLE_THREADED`).
 - **TinyBLAS vs ggml quant block formats / cuBLAS API** (`QK*` block sizes,
   strided-batched gemm). Diff ggml quant headers and cuBLAS call sites.
 - **`GGML_CALL` annotations** on any new/renamed backend callback (the
@@ -308,7 +366,13 @@ to surface during your testing:
   hit in both #941 and #983). Only reproduces after a long run — your bug, not
   the build's.
 - **chat-template / reasoning refactors** → re-check llamafile's
-  `--reasoning`/thinking wiring in `chatbot_*`.
+  `--reasoning`/thinking wiring in `chatbot_*`, and agent.cpp's parsing in
+  `src/model.cpp`. Since v1.1.1 (#29307, token-aware parsing) the PEG parser
+  matches a special token only where its `common_chat_input` carries the token
+  id: feed the output with `append(piece, id)` and tokenize the generation
+  prompt with `common_chat_input_tokenize()`. Plain `common_chat_input(text)`
+  still compiles but leaves tool calls (Qwen3.5's `<tool_call>`) as raw text —
+  the agentfile tests catch it, the 0.8B server tests do not.
 
 When a runtime bug can't be reproduced in-session (GPU / long-run / platform),
 state hypotheses *as* hypotheses, don't turn guessed numbers into evidence, and

@@ -89,6 +89,12 @@ static cli_chat_template_result cli_apply_chat_template_full(llama_model *model,
         // built into the parser from inputs.reasoning_format above.
         result.parser_params = common_chat_parser_params(chat_params);
         result.parser_params.parser = std::move(chat_params.parser);
+        // Since llama.cpp v1.1.1 (#29307) the parser matches a special token
+        // (e.g. a tool call or channel marker) only where the input carries
+        // its token id, so the generation prompt is tokenized here and the
+        // output is parsed together with the sampled ids.
+        result.parser_params.generation_prompt = common_chat_input_tokenize(
+            llama_model_get_vocab(model), chat_params.generation_prompt);
         return result;
     }
 
@@ -418,7 +424,7 @@ int cli_main(int argc, char **argv) {
     int n_cur = n_past;
     const bool use_chat_parser = enable_thinking &&
                                  parser_params.format != COMMON_CHAT_FORMAT_CONTENT_ONLY;
-    std::string raw_output;           // Accumulates raw token output for parsing
+    common_chat_input raw_output;     // Raw output and its token ids, for parsing
     common_chat_msg prev_msg;         // Previous parse result for diff computation
     bool think_tag_opened = false;    // Track if we've printed <think>
     bool think_tag_closed = false;    // Track if we've printed </think>
@@ -448,10 +454,10 @@ int cli_main(int argc, char **argv) {
         if (use_chat_parser) {
             // Accumulate tokens and parse to extract content
             std::string token_str = llamafile_token_to_piece(ctx, id, true);
-            raw_output += token_str;
+            raw_output.append(token_str, id);
 
             // Parse incrementally
-            auto msg = common_chat_parse(common_chat_input(raw_output), /*is_partial=*/true, parser_params);
+            auto msg = common_chat_parse(raw_output, /*is_partial=*/true, parser_params);
 
             // Compute diffs to find new content
             auto diffs = common_chat_msg_diff::compute_diffs(prev_msg, msg);

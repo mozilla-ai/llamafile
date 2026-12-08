@@ -106,8 +106,11 @@ class MixMul {
         return true;
     }
 
+    // the work buffer size llamafile_mixmul_needs() reserves: wdata_ is wdata
+    // rounded up to MAX_ALIGN, so a buffer at any address loses up to
+    // MAX_ALIGN - 1 bytes in front
     size_t get_allocated_bytes() {
-        return (wdata_ - (char *)params->wdata) + allocated_;
+        return MAX_ALIGN - 1 + allocated_;
     }
 
     bool mixmul() {
@@ -311,6 +314,15 @@ class MixMul {
     }
 
     void build_row_pointers(ggml_type vec_dot_type) {
+        // an expert id of -1 marks an unused slot (upstream's MoE cache passes
+        // them): no expert writes its row, so it is zeroed here, the same as
+        // ggml_compute_forward_mul_mat_id does
+        for (long token = params->ith; token < tokens; token += params->nth)
+            for (int thinker = 0; thinker < thinkers; ++thinker)
+                if (*(const int32_t *)((const char *)plan->data + token * plan->nb[1] +
+                                       thinker * plan->nb[0]) < 0)
+                    memset((char *)result->data + token * result->nb[2] + thinker * result->nb[1],
+                           0, rows * result->nb[0]);
         for (int expert = params->ith; expert < experts; expert += params->nth) {
             long count = 0;
             for (long token = 0; token < tokens; ++token)
@@ -371,7 +383,8 @@ class MixMul {
         base += align - 1;
         base &= -align;
         size_t toto = base + need;
-        if (toto >= allocated_ && toto <= params->wsize) {
+        // toto counts from wdata_, the buffer's wsize bytes from wdata
+        if (toto >= allocated_ && (size_t)(wdata_ - (char *)params->wdata) + toto <= params->wsize) {
             res = (T *)(wdata_ + base);
             allocated_ = toto;
         }

@@ -27,7 +27,7 @@ diff --git a/src/llama-memory-hybrid-idx.cpp b/src/llama-memory-hybrid-idx.cpp
  llama_memory_hybrid_idx::llama_memory_hybrid_idx(
          const llama_model & model,
                       bool   no_alloc,
-@@ -329,23 +348,6 @@ static std::vector<uint32_t> llama_memory_hybrid_idx_ns(const llama_kv_cache::sl
+@@ -330,23 +349,6 @@ static std::vector<uint32_t> llama_memory_hybrid_idx_ns(const llama_kv_cache::sl
      return res;
  }
  

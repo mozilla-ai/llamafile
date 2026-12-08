@@ -174,6 +174,7 @@ echo Probing glslc shader extension support...
 call :probe_glslc coopmat.comp GGML_VULKAN_COOPMAT_GLSLC_SUPPORT
 call :probe_glslc coopmat2.comp GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT
 call :probe_glslc coopmat2_decode_vector.comp GGML_VULKAN_COOPMAT2_DECODE_VECTOR_GLSLC_SUPPORT
+call :probe_glslc coopmat_maintenance1.comp GGML_VULKAN_COOPMAT_MAINTENANCE1_GLSLC_SUPPORT
 call :probe_glslc integer_dot.comp GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT
 call :probe_glslc bfloat16.comp GGML_VULKAN_BFLOAT16_GLSLC_SUPPORT
 call :probe_glslc float_e2m1.comp GGML_VULKAN_FLOAT_E2M1_GLSLC_SUPPORT

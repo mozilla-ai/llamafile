@@ -7,9 +7,9 @@ diff --git a/tools/server/server-stream.cpp b/tools/server/server-stream.cpp
  #include <shared_mutex>
 +#include <csignal>
  
- enum class stream_read_status {
-     OK,
-@@ -354,6 +355,25 @@ void stream_session_manager::stop_gc() {
+ namespace {
+ constexpr int64_t STREAM_SESSION_TTL_SECONDS         = 300;
+@@ -323,6 +324,25 @@ void stream_session_manager::stop_gc() {
  }
  
  void stream_session_manager::gc_loop() {

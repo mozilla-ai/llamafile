@@ -1,7 +1,7 @@
 diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
 --- a/llama.cpp/tools/server/server-tools.cpp
 +++ b/llama.cpp/tools/server/server-tools.cpp
-@@ -33,6 +33,11 @@
+@@ -41,6 +41,11 @@
  #   include <unistd.h>
  #endif
  
@@ -13,66 +13,152 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
  namespace fs = std::filesystem;
  
  //
-@@ -208,6 +213,21 @@ static tools_io::exec_result run_subprocess(
+@@ -526,6 +531,46 @@ static int subprocess_addchdir(posix_spawn_file_actions_t * actions, const char
+ #endif
+ }
+ 
++#if defined(__COSMOPOLITAN__)
++// on Windows, a job whose program is "cmd" gets the command line that the _WIN32 run_job gives
++// it (args as written, see subprocess_command_line). posix_spawnp can not pass that line:
++// it quotes every argument holding a space or a quote and writes each quote as """, which
++// cmd.exe does not undo (`echo "a b"` printed """a b"""). So the line goes in an environment
++// variable, and `cmd.exe /d /v:off /c %LLAMAFILE_CMD_LINE%` runs it: that cmd expands the
++// variable once (a %VAR% in the value is left to the inner cmd) and removes the carets put
++// before its special characters outside quotes; /v:off keeps it from touching ! and ^ when
++// delayed expansion is on in the registry
++struct subprocess_cmd_via_env {
++    std::vector<std::string> args = {"cmd.exe", "/d", "/v:off", "/c", "%LLAMAFILE_CMD_LINE%"};
++    std::string var = "LLAMAFILE_CMD_LINE=";
++    std::vector<char *> envp;
++
++    explicit subprocess_cmd_via_env(const std::vector<std::string> & cmd_args) {
++        bool quoted = false;
++        for (size_t i = 0; i < cmd_args.size(); i++) {
++            if (i > 0) {
++                var += ' ';
++            }
++            for (const char c : cmd_args[i]) {
++                if (c == '"') {
++                    quoted = !quoted;
++                } else if (!quoted && std::string_view("&|<>()^").find(c) != std::string_view::npos) {
++                    var += '^';
++                }
++                var += c;
++            }
++        }
++        for (char ** e = environ; *e; e++) {
++            if (strncasecmp(*e, "LLAMAFILE_CMD_LINE=", 19) != 0) {
++                envp.push_back(*e);
++            }
++        }
++        envp.push_back(var.data());
++        envp.push_back(nullptr);
++    }
++};
++#endif
++
+ static subprocess_job_result run_job(
+         const std::vector<std::string> & args,
+         bool combine_stderr,
+@@ -569,15 +614,26 @@ static subprocess_job_result run_job(
+     posix_spawnattr_setpgroup(&attr, 0);
+     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+ 
++    const std::vector<std::string> * spawn_args = &args;
++    char ** spawn_env = environ;
++#if defined(__COSMOPOLITAN__)
++    std::unique_ptr<subprocess_cmd_via_env> via_env;
++    if (IsWindows() && !args.empty() && strcasecmp(args[0].c_str(), "cmd") == 0) {
++        via_env = std::make_unique<subprocess_cmd_via_env>(args);
++        spawn_args = &via_env->args;
++        spawn_env  = via_env->envp.data();
++    }
++#endif
++
+     std::vector<char *> argv;
+-    for (const auto & a : args) {
++    for (const auto & a : *spawn_args) {
+         argv.push_back(const_cast<char *>(a.c_str()));
+     }
+     argv.push_back(nullptr);
+ 
+     pid_t pid = 0;
+     if (err == 0) {
+-        err = posix_spawnp(&pid, argv[0], &actions, &attr, argv.data(), environ);
++        err = posix_spawnp(&pid, argv[0], &actions, &attr, argv.data(), spawn_env);
+     }
+     posix_spawn_file_actions_destroy(&actions);
+     posix_spawnattr_destroy(&attr);
+@@ -589,6 +645,15 @@ static subprocess_job_result run_job(
          return res;
      }
  
 +#if defined(__COSMOPOLITAN__)
-+    // llamafile: on Windows, cosmopolitan's kill() ends only the shell, and what the shell started keeps
-+    // running and holding the output pipe; a Job Object holds them all (nothing is attached elsewhere)
-+    struct job_guard {
-+        intptr_t job;
-+        ~job_guard() { llamafile_job_close(job); }
-+    } job{llamafile_job_attach(proc.pid())};
++    // on Windows, kill(-pid) ends only pid (NT has no process groups): a Job Object holds what it
++    // starts too, and is ended wherever the group is (llamafile_job_attach does nothing elsewhere)
++    struct nt_job_guard {
++        intptr_t h;
++        ~nt_job_guard() { llamafile_job_close(h); }
++    } nt_job{llamafile_job_attach(pid)};
 +#endif
-+    auto end_process = [&]() {
-+#if defined(__COSMOPOLITAN__)
-+        llamafile_job_kill(job.job);
-+#endif
-+        proc.terminate();
-+    };
 +
-     std::atomic<bool> done{false};
-     std::atomic<bool> timed_out{false};
+     int in_fd  = in[1];
+     int out_fd = out_pipe[0];
+     size_t written = 0;
+@@ -649,6 +714,9 @@ static subprocess_job_result run_job(
+         if (!killed && (exited || res.timed_out || stopped || (should_stop && should_stop()))) {
+             killed = true;
+             kill(-pid, SIGKILL);
++#if defined(__COSMOPOLITAN__)
++            llamafile_job_kill(nt_job.h);
++#endif
+             drain_end = now + std::chrono::milliseconds(SERVER_TOOL_SUBPROCESS_DRAIN_MS);
+         }
+         if ((exited && out_fd < 0) || now >= drain_end) {
+@@ -664,9 +732,22 @@ static subprocess_job_result run_job(
+     }
+     if (!exited) {
+         kill(-pid, SIGKILL);
++#if defined(__COSMOPOLITAN__)
++        llamafile_job_kill(nt_job.h);
++#endif
+         waitpid(pid, &status, 0);
+     }
  
-@@ -216,7 +236,7 @@ static tools_io::exec_result run_subprocess(
-         while (!done.load()) {
-             if (std::chrono::steady_clock::now() >= deadline) {
-                 timed_out.store(true);
--                proc.terminate();
-+                end_process();
-                 return;
-             }
-             std::this_thread::sleep_for(std::chrono::milliseconds(100));
-@@ -268,7 +288,7 @@ static tools_io::exec_result run_subprocess(
-             if (output.size() + len <= max_output) {
-                 output.append(buf, len);
-                 if (on_chunk && !on_chunk(console_output_to_utf8(std::string(buf, len)))) {
--                    proc.terminate();
-+                    end_process();
-                     break;
-                 }
-             } else {
-@@ -1283,6 +1303,13 @@ struct server_tool_exec_shell_command : server_tool {
++#if defined(__COSMOPOLITAN__)
++    // on Windows, cosmopolitan's waitpid() reports the child's NT exit code as the wait
++    // status: cosmopolitan programs exit with (code << 8), but a native program such as
++    // cmd.exe exits with the plain code, so a status with its low byte set is taken as a
++    // native code (same decoding as vendor/sheredom/subprocess.h, see llamafile #1066)
++    if (IsWindows()) {
++        res.exit_code = (status & 0xff) ? status : (status >> 8);
++        return res;
++    }
++#endif
+     res.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+     return res;
+ }
+@@ -2124,6 +2205,13 @@ struct server_tool_exec_shell_command : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"sh", "-c", command}
-             : std::vector<std::string>{"cmd", "/c", command};
+             : std::vector<std::string>{"cmd", "/d", "/s", "/c", "\"" + command + "\""};
 +#elif defined(__COSMOPOLITAN__)
 +        // one cosmopolitan binary runs on every OS and _WIN32 is never defined, so the host is
-+        // checked at run time; cosmopolitan's posix_spawnp does not try ".exe" on PATH, so the
-+        // name carries it
++        // checked at run time; the args are the _WIN32 ones, and run_job gives cmd this
++        // command line as written there too (see subprocess_cmd_via_env)
 +        std::vector<std::string> args = IsWindows() && json_value(params, "runtime", std::string()).empty()
-+            ? std::vector<std::string>{"cmd.exe", "/c", command}
++            ? std::vector<std::string>{"cmd", "/d", "/s", "/c", "\"" + command + "\""}
 +            : std::vector<std::string>{"sh", "-c", command};
  #else
          std::vector<std::string> args = {"sh", "-c", command};
  #endif
-@@ -1728,6 +1755,11 @@ struct server_tool_get_info : server_tool {
+@@ -2721,6 +2809,12 @@ struct server_tool_get_info : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"uname", "-a"}
              : std::vector<std::string>{"cmd", "/c", "ver"};
 +#elif defined(__COSMOPOLITAN__)
-+        // same choice as the _WIN32 branch, made at run time (see exec_shell_command)
++        // same choice as the _WIN32 branch, made at run time (see exec_shell_command);
++        // cosmopolitan's posix_spawnp does not try ".exe" on PATH, so the name carries it
 +        std::vector<std::string> args = IsWindows() && json_value(params, "runtime", std::string()).empty()
 +            ? std::vector<std::string>{"cmd.exe", "/c", "ver"}
 +            : std::vector<std::string>{"uname", "-a"};

@@ -1,7 +1,7 @@
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 --- a/llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c
-@@ -1559,6 +1559,26 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1698,6 +1698,30 @@ static void ggml_compute_forward_mul_mat_id(
      const struct ggml_tensor * src1 = dst->src[1];
      const struct ggml_tensor * ids = dst->src[2];
  
@@ -21,6 +21,10 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 +                                     const void *, const void *, float *,
 +                                     long, long, const void *, int, int);
 +    if (llamafile_mixmul(params, src0, src1, ids, dst)) {
++        // the weight scale of ggml_mul_mat_id_ext (src[3]) is applied after
++        // the expert loop below, so apply it here too, as upstream's
++        // llamafile_sgemm hook in ggml_compute_forward_mul_mat does
++        ggml_compute_forward_mul_mat_id_scale(params, dst);
 +        return;
 +    }
 +#endif
@@ -28,7 +32,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
      GGML_TENSOR_BINARY_OP_LOCALS
  
      const int ith = params->ith;
-@@ -1692,6 +1712,24 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1838,6 +1862,24 @@ static void ggml_compute_forward_mul_mat_id(
          const int64_t nr0 = ne01;
          const int64_t nr1 = cne1;
  
@@ -53,7 +57,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
          int chunk_size = 16;
          if (nr0 == 1 || nr1 == 1) {
              chunk_size = 64;
-@@ -2921,6 +2959,19 @@ struct ggml_cplan ggml_graph_plan(
+@@ -3066,6 +3108,19 @@ struct ggml_cplan ggml_graph_plan(
                          // Workspace for tiled (see tiled.h)
                          cur = GGML_PAD(cur, 64);
                          cur += ggml_tiled_wdata_size(n_tasks, node);

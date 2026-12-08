@@ -128,6 +128,7 @@ __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_q8_0.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/gated_delta_net.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/misc.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/mul_mm.metal");
+__static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/mul_mm_tensor.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/mul_mv.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/mul_mv_mma.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/norm.metal");
@@ -220,6 +221,7 @@ static const struct MetalSource {
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/gated_delta_net.metal", "kernels/gated_delta_net.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/misc.metal", "kernels/misc.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/mul_mm.metal", "kernels/mul_mm.metal"},
+    {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/mul_mm_tensor.metal", "kernels/mul_mm_tensor.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/mul_mv.metal", "kernels/mul_mv.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/mul_mv_mma.metal", "kernels/mul_mv_mma.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/norm.metal", "kernels/norm.metal"},

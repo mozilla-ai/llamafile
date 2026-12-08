@@ -1,10 +1,49 @@
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp b/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
 --- a/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
 +++ b/llama.cpp/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
-@@ -837,6 +837,7 @@ ggml_backend_buffer_i ggml_backend_vk_buffer_interface = {
-     /* .cpy_tensor      = */ ggml_backend_vk_buffer_cpy_tensor,
-     /* .clear           = */ ggml_backend_vk_buffer_clear,
-     /* .reset           = */ NULL,
+@@ -156,19 +156,30 @@ static vk_buffer ggml_vk_create_buffer(vk_device& device, size_t size, const std
+             bool done = false;
+ 
+             for (auto mtype_it = memory_type_indices.begin(); mtype_it != memory_type_indices.end(); mtype_it++) {
+-                try {
+-                    buf->device_memory = device->device.allocateMemory({ mem_req.size, *mtype_it, &mem_flags_info });
+-                    buf->memory_property_flags = mem_props.memoryTypes[*mtype_it].propertyFlags;
+-                    done = true;
+-                    break;
+-                } catch (const vk::SystemError& e) {
+-                    // loop and retry
++                const vk::MemoryAllocateInfo alloc_info { mem_req.size, *mtype_it, &mem_flags_info };
++                const bool last = it + 1 == req_flags_list.end() && mtype_it + 1 == memory_type_indices.end();
++                if (!last) {
++                    // llamafile: a failed attempt is expected here (a full BAR heap, say), so
++                    // take a vk::Result rather than an exception. On Windows, Cosmopolitan's
++                    // vectored exception handler turns any C++ exception raised in this DLL into
++                    // SIGSEGV before a catch could run, so throwing to retry killed the process.
++                    vk::DeviceMemory memory;
++                    if (device->device.allocateMemory(&alloc_info, nullptr, &memory) != vk::Result::eSuccess) {
++                        continue;
++                    }
++                    buf->device_memory = memory;
++                } else {
+                     // during last attempt throw the exception
+-                    if (it + 1 == req_flags_list.end() && mtype_it + 1 == memory_type_indices.end()) {
++                    try {
++                        buf->device_memory = device->device.allocateMemory(alloc_info);
++                    } catch (const vk::SystemError& e) {
+                         device->device.destroyBuffer(buf->buffer);
+                         throw e;
+                     }
+                 }
++                buf->memory_property_flags = mem_props.memoryTypes[*mtype_it].propertyFlags;
++                done = true;
++                break;
+             }
+ 
+             if (done) {
+@@ -1059,6 +1070,7 @@ ggml_backend_buffer_i ggml_backend_vk_buffer_interface = {
+     /* .set_tensor_n    = */ ggml_backend_vk_buffer_set_tensor_n,
+     /* .get_tensor_n    = */ ggml_backend_vk_buffer_get_tensor_n,
+     /* .cpy_tensor_n    = */ ggml_backend_vk_buffer_cpy_tensor_n,
 +    /* .free_struct     = */ ggml_backend_vk_buffer_free_struct,
  };
  

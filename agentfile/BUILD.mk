@@ -54,7 +54,9 @@ AGENTFILE_SERVER_OBJS := \
 	o/$(MODE)/llama.cpp/tools/server/server-common.cpp.o \
 	o/$(MODE)/llama.cpp/tools/server/server-queue.cpp.o \
 	o/$(MODE)/llama.cpp/tools/server/server-mcp.cpp.o \
-	o/$(MODE)/llama.cpp/tools/server/server-http.cpp.o
+	o/$(MODE)/llama.cpp/tools/server/server-http.cpp.o \
+	o/$(MODE)/llama.cpp/tools/server/server-stream.cpp.o \
+	o/$(MODE)/llama.cpp/tools/server/server-task.cpp.o
 
 AGENTFILE_OBJS := $(AGENTFILE_SRCS_CPP:%.cpp=o/$(MODE)/%.o)
 
@@ -89,6 +91,7 @@ AGENTFILE_CPPFLAGS := $(AGENTFILE_INCLUDES) \
 # web_search) must define it too, and the executable must link mbedtls.a.
 AGENTFILE_CPPFLAGS += \
 	-DCPPHTTPLIB_MBEDTLS_SUPPORT \
+	-DCPPHTTPLIB_MBEDTLS_SINGLE_THREADED \
 	-isystem third_party/mbedtls/include
 
 # common/subproc.h (reached through server-common.h) switches subprocess_s
