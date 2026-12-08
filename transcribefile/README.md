@@ -33,17 +33,17 @@ Backend selection is done via transcribe.cpp's `--backend` flag
 
 | backend | status |
 |---|---|
-| metal | temporarily disabled (see below); runs on CPU |
+| metal | temporarily disabled (see below): `--backend auto` runs on CPU, `--backend metal` fails |
 | vulkan, cuda | not wired up yet (follow-up work) |
 
 **Metal is temporarily disabled.** llama.cpp v1.1.1 (ggml 1.2.0) changed
 the backend interface structs and the `ggml_op` numbering beyond what the
 alignment patches below cover, so a dylib built from its sources crashes
 transcribe.cpp's ggml 0.26 on model load. `--backend auto` runs on CPU,
-and `--backend metal` reports that no Metal device is available. The
-description below applies once Metal is re-enabled (`kMetalEnabled` in
-`transcribefile/main.cpp`), together with a transcribe.cpp whose ggml
-matches llama.cpp's.
+and `--backend metal` exits with status 1 (`metal backend requested but
+not available`). The description below applies once Metal is re-enabled
+(`kMetalEnabled` in `transcribefile/main.cpp`), together with a
+transcribe.cpp whose ggml matches llama.cpp's.
 
 Metal uses llamafile's runtime loader (`llamafile/metal.c`): on first use
 the bundled ggml Metal sources are extracted from the executable's zip
