@@ -943,3 +943,77 @@ void llamafile_early_gpu_init(char **argv) {
 
     // Default: keep FLAG_gpu as AUTO (GPU auto-enabled)
 }
+
+// ==============================================================================
+// Windows Job Objects (see llamafile.h)
+// ==============================================================================
+
+#ifdef __x86_64__
+#include <libc/nt/dll.h>
+#include <libc/nt/enum/processaccess.h>
+#include <libc/nt/process.h>
+#include <libc/nt/runtime.h>
+#include <pthread.h>
+
+// kernel32 exports these, but Cosmopolitan does not import them
+static struct {
+    pthread_once_t once;
+    int64_t(__attribute__((__ms_abi__)) * create)(void *, const void *);
+    int32_t(__attribute__((__ms_abi__)) * assign)(int64_t, int64_t);
+    int32_t(__attribute__((__ms_abi__)) * terminate)(int64_t, uint32_t);
+} g_job = {PTHREAD_ONCE_INIT};
+
+static void llamafile_job_init(void) {
+    int64_t kernel32 = GetModuleHandle("kernel32.dll");
+    if (!kernel32)
+        return;
+    *(void **)&g_job.create = GetProcAddress(kernel32, "CreateJobObjectW");
+    *(void **)&g_job.assign = GetProcAddress(kernel32, "AssignProcessToJobObject");
+    *(void **)&g_job.terminate = GetProcAddress(kernel32, "TerminateJobObject");
+}
+#endif
+
+intptr_t llamafile_job_attach(int pid) {
+#ifdef __x86_64__
+    if (!IsWindows() || pid <= 0)
+        return 0;
+    pthread_once(&g_job.once, llamafile_job_init);
+    if (!g_job.create || !g_job.assign || !g_job.terminate)
+        return 0;
+    int64_t job = g_job.create(0, 0);
+    if (!job)
+        return 0;
+    // the pid is still ours: Cosmopolitan holds the child's handle until it is
+    // waited for, and NT does not reuse the id of a process with open handles
+    int64_t process = OpenProcess(kNtProcessSetQuota | kNtProcessTerminate, false, pid);
+    bool ok = process && g_job.assign(job, process);
+    if (process)
+        CloseHandle(process);
+    if (ok)
+        return job;
+    CloseHandle(job);
+#else
+    (void)pid;
+#endif
+    return 0;
+}
+
+void llamafile_job_kill(intptr_t job) {
+#ifdef __x86_64__
+    // 9 is the exit code Cosmopolitan's kill(SIGKILL) gives a process on
+    // Windows, so the child's wait status reads the same
+    if (job)
+        g_job.terminate(job, 9);
+#else
+    (void)job;
+#endif
+}
+
+void llamafile_job_close(intptr_t job) {
+#ifdef __x86_64__
+    if (job)
+        CloseHandle(job);
+#else
+    (void)job;
+#endif
+}
