@@ -19,6 +19,7 @@
 #ifndef LLAMAFILE_H_
 #define LLAMAFILE_H_
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #ifdef __cplusplus
 extern "C" {
@@ -195,6 +196,21 @@ void llamafile_cuda_log_set(llamafile_log_callback log_callback, void *user_data
 // Set logging callback for Vulkan dylib (defined in vulkan.c)
 // Pass a no-op callback to disable logging
 void llamafile_vulkan_log_set(llamafile_log_callback log_callback, void *user_data);
+
+// Windows Job Objects, for the commands server tools run. On Windows,
+// Cosmopolitan's kill() ends only the process it is given (kill(-pid) too:
+// NT has no process groups), so what a shell started outlives it. A job holds
+// a process and every process it starts once it is in the job.
+//
+// llamafile_job_attach() puts the child `pid` (spawned, not yet waited for) in
+// a new job and returns it. Call it right after spawning: what the child starts
+// before then stays out of the job. llamafile_job_kill() ends every process in
+// the job, as kill(SIGKILL) ends one; llamafile_job_close() releases the job,
+// and its processes keep running. On other systems, and when the job cannot be
+// made, attach returns 0 and the other two do nothing. In llamafile.c.
+intptr_t llamafile_job_attach(int pid);
+void llamafile_job_kill(intptr_t job);
+void llamafile_job_close(intptr_t job);
 
 #ifdef __cplusplus
 }
