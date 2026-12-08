@@ -301,19 +301,31 @@ to surface during your testing:
     `ui_validate_assets` (upstream's `tools/ui/embed.cpp` is gone since b11100;
     see Web UI below and `llama.cpp.patches/README.md`).
 - **Web UI shipping** changes upstream most cycles, but the *structure* is
-  durable: the embed + serve halves are **upstream** files — `tools/ui/embed.cpp`
-  and `tools/server/server-http.cpp` — which llamafile patches **neither** (they
-  usually already handle the new format). Only **two llamafile glue pieces** ever
-  need touching: `fetch-ui-assets.sh` (download/verify/extract the assets) and
-  the UI block in `llamafile-files/BUILD.mk` (invoke `embed`). Each bump, re-read
-  embed.cpp's CLI and its `required_check[]` and make fetch match — the interface
-  drifts: b9747 changed `embed` from `<name> <path>` pairs to
-  `<out_cpp> <out_h> [<asset_dir>]` (recursive over a dir), and moved the HF
-  bucket from 4 flat files to a SvelteKit `dist.tar.gz` of hashed
-  `_app/immutable/*`. fetch now extracts the tarball and builds a `dist/_gzip/`
-  mirror so embed emits gzip-encoded assets (binary growth ~5MB vs ~17MB raw).
-  Symptom of a missed bump: `fetch-ui-assets.sh` 404s and the server builds
-  UI-less (degrades gracefully — easy to not notice).
+  durable. The serve half is upstream's `tools/server/server-http.cpp`, which
+  llamafile does not patch: it serves what the generated `ui.{cpp,h}` embed.
+  Upstream renders those from its own templates, `ui.{cpp,h}.in` (in
+  `ui/apps/chat/` since v1.1.1), with `scripts/ui-assets.cmake`; its old
+  `tools/ui/embed.cpp` is gone since b11100. The cosmocc build has no CMake
+  step, so **three llamafile glue pieces** stand in for that script:
+  `fetch-ui-assets.sh` (downloads, verifies and extracts the HF `dist.tar.gz`,
+  checks the tree with `ui_missing_assets`, and builds a `dist/_gzip/` mirror
+  so the assets are embedded gzip-encoded: ~5MB of binary growth vs ~17MB
+  raw), `ui-embed.sh` (a translation of the cmake script's `emit_files()` that
+  fills the templates' `@...@` placeholders) and the UI block in
+  `llamafile-files/BUILD.mk` (runs `ui-embed.sh`). Each bump, diff
+  `scripts/ui-assets.cmake` and the templates against the old tag:
+  - `ui_missing_assets()` / `ui_validate_assets()` changed: update
+    `ui_missing_assets` in `fetch-ui-assets.sh` to match. It is the only
+    completeness check, as `ui-embed.sh` embeds whatever it is given.
+  - `emit_files()` or the templates' placeholders changed: update
+    `ui-embed.sh`.
+  - The HF bucket layout or the UI directory moved: update
+    `fetch-ui-assets.sh` and the `UI_*` paths in `BUILD.mk` (v1.1.1 moved the
+    UI from `tools/ui/` to `ui/apps/chat/`).
+  Details are in the web UI section of `llama.cpp.patches/README.md`. Symptom
+  of a missed bump: `fetch-ui-assets.sh` 404s or rejects the tree, and the
+  server builds UI-less. That degrades gracefully, so it is easy to miss:
+  check `make setup` for the `fetched + extracted UI assets` line.
 - **Other consumers of llama.cpp's ggml.** `stable-diffusion.cpp` compiles
   against llama.cpp's ggml headers, so an API ggml prunes breaks it (v1.1.1:
   `ggml_mul_mat_set_prec`/`ggml_flash_attn_ext_set_prec` → `ggml_prec_set_acc`,

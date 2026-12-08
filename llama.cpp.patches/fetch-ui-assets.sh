@@ -66,7 +66,7 @@ pick_ui_tag() {
 }
 
 # Build the dist/_gzip/ mirror: every regular file under dist/, gzip-compressed
-# under its original relative path. embed.cpp prefers _gzip when present.
+# under its original relative path. ui-embed.sh prefers _gzip when present.
 build_gzip_mirror() {
     ( cd "$UI_DIST" && find . -type f ! -path './_gzip/*' -print0 \
         | while IFS= read -r -d '' f; do
@@ -206,10 +206,10 @@ for v in "${UI_CANDIDATES[@]}"; do
     fi
     rm -rf "$tmp"
 
-    # Reject a partial/drifted tree: embed.cpp requires the full asset set once
-    # dist/ is non-empty and would otherwise abort the entire build. Clearing
-    # dist/ here lets the embed step generate the no-asset stub instead, so the
-    # server still builds (just without the web UI).
+    # Reject a partial/drifted tree: ui-embed.sh embeds whatever dist/ holds,
+    # so a tree upstream's ui_validate_assets() would refuse would ship a
+    # broken UI. Clearing dist/ here lets the embed step generate the no-asset
+    # stub instead, so the server still builds (just without the web UI).
     missing="$(ui_missing_assets "$UI_DIST")"
     if [ -n "$missing" ]; then
         echo "  extracted tree is missing required asset(s); ignoring:"
