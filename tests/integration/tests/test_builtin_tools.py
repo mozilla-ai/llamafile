@@ -18,6 +18,7 @@ running and holding the output pipe, so the call returned only when that
 program ended. The server puts the command in a Job Object and ends the job.
 """
 
+import random
 import subprocess
 import sys
 import time
@@ -91,17 +92,14 @@ class TestBuiltinProcessTools:
 
     @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object behavior")
     def test_timeout_ends_what_the_command_started(self, executable, model, server_port, timeouts):
-        # ping -n 37 runs for about 36 s; the tool's timeout is 2 s. cmd.exe starts
-        # it as "ping  -n 37 ..." (two spaces), so the processes are found by the
-        # arguments, which match both cmd.exe and ping
-        command = "ping -n 37 127.0.0.1"
-        marker = "-n 37 127.0.0.1"
-        # what already runs with these arguments is not this test's: leave it out, and alone
-        before = set(_windows_processes(marker))
-
-        def started() -> list[str]:
-            return [entry for entry in _windows_processes(marker) if entry not in before]
-
+        # ping -n 37 runs for about 36 s; the tool's timeout is 2 s. -w (how long to
+        # wait for a reply, which from 127.0.0.1 comes at once) carries a number
+        # drawn for this run, so only the cmd.exe and ping this test starts match
+        # the marker. cmd.exe starts ping as "ping  -n 37 ..." (two spaces), so the
+        # marker holds the arguments only.
+        token = random.randint(10**8, 4 * 10**9)
+        command = f"ping -n 37 -w {token} 127.0.0.1"
+        marker = f"-w {token} 127.0.0.1"
         runner = LlamafileRunner(executable=executable, model=model, gpu="disable", no_warmup=True)
         proc = runner.start_server(
             port=server_port,
@@ -123,16 +121,16 @@ class TestBuiltinProcessTools:
             assert elapsed < 15, f"the call returned after {elapsed:.1f}s"
 
             # neither cmd.exe nor the ping it started may outlive the timeout
-            left = started()
+            left = _windows_processes(marker)
             for _ in range(20):
                 if not left:
                     break
                 time.sleep(0.25)
-                left = started()
+                left = _windows_processes(marker)
             assert not left, f"still running after the timeout: {left}"
         finally:
             try:
-                for entry in started():
+                for entry in _windows_processes(marker):
                     subprocess.run(["taskkill", "/F", "/PID", entry.split()[0]], capture_output=True)
             finally:
                 proc.terminate()
