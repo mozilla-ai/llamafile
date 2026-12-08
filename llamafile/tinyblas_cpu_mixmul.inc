@@ -106,8 +106,11 @@ class MixMul {
         return true;
     }
 
+    // the work buffer size llamafile_mixmul_needs() reserves: wdata_ is wdata
+    // rounded up to MAX_ALIGN, so a buffer at any address loses up to
+    // MAX_ALIGN - 1 bytes in front
     size_t get_allocated_bytes() {
-        return (wdata_ - (char *)params->wdata) + allocated_;
+        return MAX_ALIGN - 1 + allocated_;
     }
 
     bool mixmul() {
@@ -371,7 +374,8 @@ class MixMul {
         base += align - 1;
         base &= -align;
         size_t toto = base + need;
-        if (toto >= allocated_ && toto <= params->wsize) {
+        // toto counts from wdata_, the buffer's wsize bytes from wdata
+        if (toto >= allocated_ && (size_t)(wdata_ - (char *)params->wdata) + toto <= params->wsize) {
             res = (T *)(wdata_ + base);
             allocated_ = toto;
         }
