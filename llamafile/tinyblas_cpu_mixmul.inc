@@ -314,6 +314,15 @@ class MixMul {
     }
 
     void build_row_pointers(ggml_type vec_dot_type) {
+        // an expert id of -1 marks an unused slot (upstream's MoE cache passes
+        // them): no expert writes its row, so it is zeroed here, the same as
+        // ggml_compute_forward_mul_mat_id does
+        for (long token = params->ith; token < tokens; token += params->nth)
+            for (int thinker = 0; thinker < thinkers; ++thinker)
+                if (*(const int32_t *)((const char *)plan->data + token * plan->nb[1] +
+                                       thinker * plan->nb[0]) < 0)
+                    memset((char *)result->data + token * result->nb[2] + thinker * result->nb[1],
+                           0, rows * result->nb[0]);
         for (int expert = params->ith; expert < experts; expert += params->nth) {
             long count = 0;
             for (long token = 0; token < tokens; ++token)
