@@ -11,7 +11,16 @@ written to pass on every host OS: `echo` and `exit` exist in both `sh -c` and
 
 The server runs with --unsecure because the default CPU-server sandbox on
 Linux and OpenBSD blocks process creation (see docs/built-in-tools.md).
+
+On Windows a timed-out command must also take down what it started:
+Cosmopolitan's kill() there ends only cmd.exe, and a program it started kept
+running and holding the output pipe, so the call returned only when that
+program ended. The server puts the command in a Job Object and ends the job.
 """
+
+import subprocess
+import sys
+import time
 
 import pytest
 import requests
@@ -29,6 +38,19 @@ def _call_tool(port: int, tool: str, params: dict, timeout: float) -> dict:
     )
     response.raise_for_status()
     return response.json()
+
+
+def _windows_processes(marker: str) -> list[str]:
+    """PID and name of every process whose command line holds marker (Windows)."""
+    script = (
+        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*MARKER*' "
+        "-and $_.ProcessId -ne $PID } | ForEach-Object { \"$($_.ProcessId) $($_.Name)\" }"
+    ).replace("MARKER", marker)
+    out = subprocess.run(
+        ["powershell", "-NoProfile", "-Command", script],
+        capture_output=True, text=True, check=True,
+    ).stdout
+    return [line.strip() for line in out.splitlines() if line.strip()]
 
 
 @pytest.mark.server
@@ -64,5 +86,47 @@ class TestBuiltinProcessTools:
             info = _call_tool(server_port, "get_info", {}, timeouts.http_request)
             assert info.get("os") not in (None, "", "unknown"), info
         finally:
+            proc.terminate()
+            proc.wait()
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object behavior")
+    def test_timeout_ends_what_the_command_started(self, executable, model, server_port, timeouts):
+        # ping -n 37 runs for about 36 s; the tool's timeout is 2 s. cmd.exe starts
+        # it as "ping  -n 37 ..." (two spaces), so the processes are found by the
+        # arguments, which match both cmd.exe and ping
+        command = "ping -n 37 127.0.0.1"
+        marker = "-n 37 127.0.0.1"
+        runner = LlamafileRunner(executable=executable, model=model, gpu="disable", no_warmup=True)
+        proc = runner.start_server(
+            port=server_port,
+            extra_args=["--unsecure", "--tools", "exec_shell_command"],
+        )
+        try:
+            assert LlamafileRunner.wait_for_server(
+                server_port, timeout=timeouts.server_ready, proc=proc
+            ), "Server did not become ready"
+            assert not _windows_processes(marker), "a ping from an earlier run is still running"
+
+            start = time.monotonic()
+            result = _call_tool(
+                server_port, "exec_shell_command", {"command": command, "timeout": 2},
+                timeouts.http_request,
+            )
+            elapsed = time.monotonic() - start
+            assert "timed out" in result.get("plain_text_response", ""), result
+            # before the fix the call waited for ping to end (about 36 s)
+            assert elapsed < 15, f"the call returned after {elapsed:.1f}s"
+
+            # neither cmd.exe nor the ping it started may outlive the timeout
+            left = _windows_processes(marker)
+            for _ in range(20):
+                if not left:
+                    break
+                time.sleep(0.25)
+                left = _windows_processes(marker)
+            assert not left, f"still running after the timeout: {left}"
+        finally:
+            for entry in _windows_processes(marker):
+                subprocess.run(["taskkill", "/F", "/PID", entry.split()[0]], capture_output=True)
             proc.terminate()
             proc.wait()
