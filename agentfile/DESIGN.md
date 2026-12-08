@@ -70,8 +70,10 @@ patch. The patches (`src_model.{cpp,h}.patch`) do the following, and all
 of it could go upstream:
 
 - **Sampling**: `common_sampler` with the chat template's tool-call
-  grammar. A user GBNF rides along as `COMMON_GRAMMAR_TYPE_USER` (caveat:
-  `ModelConfig::grammar_root` is ignored, so grammars must use "root").
+  grammar. A user GBNF rides along as `COMMON_GRAMMAR_TYPE_USER`.
+  `common_sampler` always starts at a rule named "root", so for another
+  `ModelConfig::grammar_root` the grammar gets a `root` rule that expands
+  to it (any `root` rule of its own is renamed first).
   The template's thinking tags become the sampler's reasoning-budget tags,
   so a lazy tool-call grammar stays dormant inside `<think>`, as in
   llama-server.

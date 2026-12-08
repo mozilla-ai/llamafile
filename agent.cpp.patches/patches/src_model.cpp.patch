@@ -1,7 +1,7 @@
 diff --git a/src/model.cpp b/src/model.cpp
 --- a/agent.cpp/src/model.cpp
 +++ b/agent.cpp/src/model.cpp
-@@ -1,9 +1,14 @@
+@@ -1,10 +1,16 @@
  #include "model.h"
  #include "chat.h"
 +#include "sampling.h" // common_sampler (llamafile)
@@ -14,9 +14,11 @@ diff --git a/src/model.cpp b/src/model.cpp
 +#include <optional>
 +#include <random> // new_tool_call_id (llamafile)
  #include <sstream>
++#include <unordered_set> // grammar_with_root (llamafile)
  
  namespace agent_cpp {
-@@ -78,7 +83,7 @@ Model::create_with_weights(std::shared_ptr<ModelWeights> weights,
+ 
+@@ -78,7 +84,7 @@ Model::create_with_weights(std::shared_ptr<ModelWeights> weights,
  Model::~Model()
  {
      if (sampler_ != nullptr) {
@@ -25,7 +27,7 @@ diff --git a/src/model.cpp b/src/model.cpp
      }
      if (ctx_ != nullptr) {
          llama_free(ctx_);
-@@ -93,7 +98,6 @@ Model::Model(Model&& other) noexcept
+@@ -93,7 +99,6 @@ Model::Model(Model&& other) noexcept
    : weights_(std::move(other.weights_))
    , ctx_(other.ctx_)
    , sampler_(other.sampler_)
@@ -33,7 +35,7 @@ diff --git a/src/model.cpp b/src/model.cpp
    , loras_(std::move(other.loras_))
    , processed_tokens_(std::move(other.processed_tokens_))
    , n_past_(other.n_past_)
-@@ -101,7 +105,6 @@ Model::Model(Model&& other) noexcept
+@@ -101,7 +106,6 @@ Model::Model(Model&& other) noexcept
  {
      other.ctx_ = nullptr;
      other.sampler_ = nullptr;
@@ -41,7 +43,7 @@ diff --git a/src/model.cpp b/src/model.cpp
      other.n_past_ = 0;
  }
  
-@@ -110,7 +113,7 @@ Model::operator=(Model&& other) noexcept
+@@ -110,7 +114,7 @@ Model::operator=(Model&& other) noexcept
  {
      if (this != &other) {
          if (sampler_ != nullptr) {
@@ -50,7 +52,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          }
          if (ctx_ != nullptr) {
              llama_free(ctx_);
-@@ -122,7 +125,6 @@ Model::operator=(Model&& other) noexcept
+@@ -122,7 +126,6 @@ Model::operator=(Model&& other) noexcept
          weights_ = std::move(other.weights_);
          ctx_ = other.ctx_;
          sampler_ = other.sampler_;
@@ -58,7 +60,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          loras_ = std::move(other.loras_);
          processed_tokens_ = std::move(other.processed_tokens_);
          n_past_ = other.n_past_;
-@@ -130,12 +132,45 @@ Model::operator=(Model&& other) noexcept
+@@ -130,12 +133,141 @@ Model::operator=(Model&& other) noexcept
  
          other.ctx_ = nullptr;
          other.sampler_ = nullptr;
@@ -84,6 +86,100 @@ diff --git a/src/model.cpp b/src/model.cpp
 +    }
 +}
 +
++/// A character of a GBNF rule name, as llama-grammar.cpp's is_word_char().
++bool
++is_gbnf_name_char(char c)
++{
++    return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') ||
++           ('0' <= c && c <= '9') || c == '-';
++}
++
++/// common_sampler always starts a grammar at the rule named "root"
++/// (common_params_sampling has no field for it). For another start rule, the
++/// grammar's own "root" rule, if any, is renamed, and a "root" rule that
++/// expands to the start rule is added: the grammar then accepts what it
++/// accepted from the start rule.
++std::string
++grammar_with_root(const std::string& grammar, const std::string& root)
++{
++    if (root == "root") {
++        return grammar;
++    }
++    if (root.empty() ||
++        !std::all_of(root.begin(), root.end(), is_gbnf_name_char)) {
++        throw ModelError("invalid GBNF root rule name '" + root + "'");
++    }
++
++    // Find the rule names as llama-grammar.cpp's parser reads them, skipping
++    // comments, string literals, character classes and <token>s.
++    std::unordered_set<std::string> names;
++    std::vector<size_t> root_refs; // where the name "root" appears
++    bool has_start_rule = false;    // whether the start rule is defined
++    const size_t n = grammar.size();
++    size_t i = 0;
++    while (i < n) {
++        const char c = grammar[i];
++        if (c == '#') {
++            while (i < n && grammar[i] != '\r' && grammar[i] != '\n') {
++                ++i;
++            }
++        } else if (c == '"' || c == '[') {
++            const char close = c == '"' ? '"' : ']';
++            for (++i; i < n && grammar[i] != close; ++i) {
++                if (grammar[i] == '\\') {
++                    ++i;
++                }
++            }
++            ++i;
++        } else if (c == '<') {
++            while (i < n && grammar[i] != '>') {
++                ++i;
++            }
++            ++i;
++        } else if (is_gbnf_name_char(c)) {
++            size_t end = i;
++            while (end < n && is_gbnf_name_char(grammar[end])) {
++                ++end;
++            }
++            std::string name = grammar.substr(i, end - i);
++            if (name == "root") {
++                root_refs.push_back(i);
++            }
++            // A rule definition is its name, then "::=" on the same line.
++            size_t k = end;
++            while (k < n && (grammar[k] == ' ' || grammar[k] == '\t')) {
++                ++k;
++            }
++            if (name == root && grammar.compare(k, 3, "::=") == 0) {
++                has_start_rule = true;
++            }
++            names.insert(std::move(name));
++            i = end;
++        } else {
++            ++i;
++        }
++    }
++    if (!has_start_rule) {
++        throw ModelError("GBNF grammar has no rule '" + root +
++                         "' (ModelConfig::grammar_root)");
++    }
++
++    std::string renamed = "root-renamed";
++    while (names.count(renamed)) {
++        renamed += '-';
++    }
++    std::string out;
++    size_t prev = 0;
++    for (size_t pos : root_refs) {
++        out.append(grammar, prev, pos - prev);
++        out += renamed;
++        prev = pos + 4;
++    }
++    out.append(grammar, prev, std::string::npos);
++    out += "\nroot ::= " + root + "\n";
++    return out;
++}
++
 +/// Sampling settings from ModelConfig, including the user's GBNF grammar.
 +common_params_sampling
 +sampling_params(const ModelConfig& config)
@@ -95,7 +191,9 @@ diff --git a/src/model.cpp b/src/model.cpp
 +    sp.min_p = config.min_p;
 +    sp.seed  = config.seed;
 +    if (!config.grammar.empty()) {
-+        sp.grammar = { COMMON_GRAMMAR_TYPE_USER, config.grammar };
++        sp.grammar = { COMMON_GRAMMAR_TYPE_USER,
++                       grammar_with_root(config.grammar,
++                                         config.grammar_root) };
 +    }
 +    return sp;
 +}
@@ -105,7 +203,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  void
  Model::initialize_context(const ModelConfig& model_config)
  {
-@@ -173,57 +208,37 @@ Model::initialize_context(const ModelConfig& model_config)
+@@ -173,57 +305,37 @@ Model::initialize_context(const ModelConfig& model_config)
          }
      }
  
@@ -142,9 +240,9 @@ diff --git a/src/model.cpp b/src/model.cpp
 +    // llamafile: grammar-aware common_sampler instead of a raw chain. The
 +    // user's GBNF grammar (if any) rides along; generate() re-inits the
 +    // sampler per call, with the user grammar or the chat template's
-+    // tool-call grammar. Note: common_grammar has no root-rule field, so the
-+    // grammar's start rule must be "root" (ModelConfig::grammar_root is
-+    // ignored).
++    // tool-call grammar. common_grammar has no root-rule field, so
++    // sampling_params() rewrites a grammar whose ModelConfig::grammar_root
++    // is not "root".
 +    common_params_sampling sp = sampling_params(model_config);
 +    sampler_ = init_sampler(weights_->get_model(), sp,
 +                            "failed to initialize sampler (bad GBNF grammar?)");
@@ -180,7 +278,7 @@ diff --git a/src/model.cpp b/src/model.cpp
                         true) < 0) {
          return {}; // Return empty vector on failure
      }
-@@ -232,23 +247,11 @@ Model::tokenize(const std::string& prompt) const
+@@ -232,23 +344,11 @@ Model::tokenize(const std::string& prompt) const
  
  namespace {
  
@@ -206,7 +304,7 @@ diff --git a/src/model.cpp b/src/model.cpp
                    std::optional<common_chat_format> format_override)
  {
      common_chat_parser_params syntax;
-@@ -259,8 +262,17 @@ parse_with_parser(const common_peg_arena& parser,
+@@ -259,8 +359,17 @@ parse_with_parser(const common_peg_arena& parser,
      // The parser is derived from the chat template together with the
      // generation prompt it was built against, and parsing needs both
      // (ggml-org/llama.cpp#18675). Without them tool calls stay as raw text.
@@ -226,7 +324,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  
      try {
          auto parsed_msg =
-@@ -276,6 +288,62 @@ parse_with_parser(const common_peg_arena& parser,
+@@ -276,6 +385,62 @@ parse_with_parser(const common_peg_arena& parser,
      }
  }
  
@@ -289,7 +387,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -288,28 +356,218 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+@@ -288,28 +453,218 @@ Model::generate(const std::vector<common_chat_msg>& messages,
      inputs.tools = tools;
      inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
      inputs.add_generation_prompt = true;
@@ -519,7 +617,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -317,13 +575,17 @@ parse_response(const common_chat_params& params,
+@@ -317,13 +672,17 @@ parse_response(const common_chat_params& params,
                 const std::string& response,
                 std::optional<common_chat_format> format_override)
  {
@@ -540,7 +638,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  {
      const llama_vocab* vocab = weights_->get_vocab();
      std::string response{};
-@@ -338,10 +600,16 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -338,10 +697,16 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          common_prefix++;
      }
  
@@ -559,7 +657,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          processed_tokens_.resize(common_prefix);
          n_past_ = common_prefix;
      }
-@@ -370,15 +638,15 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -370,15 +735,15 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          i += batch_size;
      }
  
@@ -581,7 +679,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  
          if (llama_vocab_is_eog(vocab, new_token_id)) {
              break;
-@@ -396,6 +664,9 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -396,6 +761,9 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
              callback(piece);
          }
          response += piece;
