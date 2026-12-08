@@ -387,7 +387,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -288,28 +453,216 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+@@ -288,42 +453,244 @@ Model::generate(const std::vector<common_chat_msg>& messages,
      inputs.tools = tools;
      inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
      inputs.add_generation_prompt = true;
@@ -615,17 +615,26 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -317,13 +670,17 @@ parse_response(const common_chat_params& params,
+ parse_response(const common_chat_params& params,
                 const std::string& response,
                 std::optional<common_chat_format> format_override)
- {
--    return parse_with_parser(
--      load_parser(params.parser), params, response, format_override);
++{
 +    return parse_with_parser(params.parser,
 +                             params,
 +                             common_chat_input(response),
 +                             /*vocab=*/nullptr,
 +                             format_override);
++}
++
++common_chat_msg
++parse_response(const common_chat_params& params,
++               const common_chat_input& response,
++               const llama_vocab* vocab,
++               std::optional<common_chat_format> format_override)
+ {
+     return parse_with_parser(
+-      load_parser(params.parser), params, response, format_override);
++      params.parser, params, response, vocab, format_override);
  }
  
  std::string
@@ -636,7 +645,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  {
      const llama_vocab* vocab = weights_->get_vocab();
      std::string response{};
-@@ -338,10 +695,16 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -338,10 +705,16 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          common_prefix++;
      }
  
@@ -655,7 +664,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          processed_tokens_.resize(common_prefix);
          n_past_ = common_prefix;
      }
-@@ -370,15 +733,15 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -370,15 +743,15 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          i += batch_size;
      }
  
@@ -677,7 +686,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  
          if (llama_vocab_is_eog(vocab, new_token_id)) {
              break;
-@@ -396,6 +759,9 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -396,6 +769,9 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
              callback(piece);
          }
          response += piece;
