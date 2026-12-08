@@ -96,6 +96,12 @@ class TestBuiltinProcessTools:
         # arguments, which match both cmd.exe and ping
         command = "ping -n 37 127.0.0.1"
         marker = "-n 37 127.0.0.1"
+        # what already runs with these arguments is not this test's: leave it out, and alone
+        before = set(_windows_processes(marker))
+
+        def started() -> list[str]:
+            return [entry for entry in _windows_processes(marker) if entry not in before]
+
         runner = LlamafileRunner(executable=executable, model=model, gpu="disable", no_warmup=True)
         proc = runner.start_server(
             port=server_port,
@@ -105,7 +111,6 @@ class TestBuiltinProcessTools:
             assert LlamafileRunner.wait_for_server(
                 server_port, timeout=timeouts.server_ready, proc=proc
             ), "Server did not become ready"
-            assert not _windows_processes(marker), "a ping from an earlier run is still running"
 
             start = time.monotonic()
             result = _call_tool(
@@ -118,15 +123,17 @@ class TestBuiltinProcessTools:
             assert elapsed < 15, f"the call returned after {elapsed:.1f}s"
 
             # neither cmd.exe nor the ping it started may outlive the timeout
-            left = _windows_processes(marker)
+            left = started()
             for _ in range(20):
                 if not left:
                     break
                 time.sleep(0.25)
-                left = _windows_processes(marker)
+                left = started()
             assert not left, f"still running after the timeout: {left}"
         finally:
-            for entry in _windows_processes(marker):
-                subprocess.run(["taskkill", "/F", "/PID", entry.split()[0]], capture_output=True)
-            proc.terminate()
-            proc.wait()
+            try:
+                for entry in started():
+                    subprocess.run(["taskkill", "/F", "/PID", entry.split()[0]], capture_output=True)
+            finally:
+                proc.terminate()
+                proc.wait()
