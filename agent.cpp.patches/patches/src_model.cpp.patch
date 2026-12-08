@@ -60,7 +60,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          loras_ = std::move(other.loras_);
          processed_tokens_ = std::move(other.processed_tokens_);
          n_past_ = other.n_past_;
-@@ -130,12 +133,141 @@ Model::operator=(Model&& other) noexcept
+@@ -130,12 +133,143 @@ Model::operator=(Model&& other) noexcept
  
          other.ctx_ = nullptr;
          other.sampler_ = nullptr;
@@ -168,7 +168,10 @@ diff --git a/src/model.cpp b/src/model.cpp
 +    while (names.count(renamed)) {
 +        renamed += '-';
 +    }
-+    std::string out;
++    // The new rule goes first: after a final "|" (an empty last alternative)
++    // the parser reads on across newlines, so a rule after it would be taken
++    // for more of that alternative.
++    std::string out = "root ::= " + root + "\n";
 +    size_t prev = 0;
 +    for (size_t pos : root_refs) {
 +        out.append(grammar, prev, pos - prev);
@@ -176,7 +179,6 @@ diff --git a/src/model.cpp b/src/model.cpp
 +        prev = pos + 4;
 +    }
 +    out.append(grammar, prev, std::string::npos);
-+    out += "\nroot ::= " + root + "\n";
 +    return out;
 +}
 +
@@ -203,7 +205,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  void
  Model::initialize_context(const ModelConfig& model_config)
  {
-@@ -173,57 +305,37 @@ Model::initialize_context(const ModelConfig& model_config)
+@@ -173,57 +307,37 @@ Model::initialize_context(const ModelConfig& model_config)
          }
      }
  
@@ -278,7 +280,7 @@ diff --git a/src/model.cpp b/src/model.cpp
                         true) < 0) {
          return {}; // Return empty vector on failure
      }
-@@ -232,23 +344,11 @@ Model::tokenize(const std::string& prompt) const
+@@ -232,23 +346,11 @@ Model::tokenize(const std::string& prompt) const
  
  namespace {
  
@@ -304,7 +306,7 @@ diff --git a/src/model.cpp b/src/model.cpp
                    std::optional<common_chat_format> format_override)
  {
      common_chat_parser_params syntax;
-@@ -259,8 +359,17 @@ parse_with_parser(const common_peg_arena& parser,
+@@ -259,8 +361,17 @@ parse_with_parser(const common_peg_arena& parser,
      // The parser is derived from the chat template together with the
      // generation prompt it was built against, and parsing needs both
      // (ggml-org/llama.cpp#18675). Without them tool calls stay as raw text.
@@ -324,7 +326,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  
      try {
          auto parsed_msg =
-@@ -276,6 +385,62 @@ parse_with_parser(const common_peg_arena& parser,
+@@ -276,6 +387,62 @@ parse_with_parser(const common_peg_arena& parser,
      }
  }
  
@@ -387,7 +389,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -288,42 +453,244 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+@@ -288,42 +455,244 @@ Model::generate(const std::vector<common_chat_msg>& messages,
      inputs.tools = tools;
      inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
      inputs.add_generation_prompt = true;
@@ -645,7 +647,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  {
      const llama_vocab* vocab = weights_->get_vocab();
      std::string response{};
-@@ -338,10 +705,16 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -338,10 +707,16 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          common_prefix++;
      }
  
@@ -664,7 +666,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          processed_tokens_.resize(common_prefix);
          n_past_ = common_prefix;
      }
-@@ -370,15 +743,15 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -370,15 +745,15 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          i += batch_size;
      }
  
@@ -686,7 +688,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  
          if (llama_vocab_is_eog(vocab, new_token_id)) {
              break;
-@@ -396,6 +769,9 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -396,6 +771,9 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
              callback(piece);
          }
          response += piece;
