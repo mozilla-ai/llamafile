@@ -103,7 +103,9 @@ tests/transcribefile_smoke.sh o//transcribefile/transcribefile
 Model-free probes always run; set `TRANSCRIBEFILE_PARAKEET_GGUF` to a
 parakeet GGUF to enable the end-to-end layer, and on Apple Silicon a
 third layer checks that Metal is selected and produces transcripts
-identical to the CPU backend.
+identical to the CPU backend. While Metal is disabled (see above) no
+Metal device is registered, so that layer is skipped on Apple Silicon
+too ("SKIP metal: no metal device registered").
 
 ## How it fits together
 
