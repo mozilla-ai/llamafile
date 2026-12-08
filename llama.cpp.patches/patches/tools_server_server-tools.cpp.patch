@@ -1,18 +1,19 @@
 diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
 --- a/llama.cpp/tools/server/server-tools.cpp
 +++ b/llama.cpp/tools/server/server-tools.cpp
-@@ -41,6 +41,10 @@
+@@ -41,6 +41,11 @@
  #   include <unistd.h>
  #endif
  
 +#if defined(__COSMOPOLITAN__)
 +#   include <cosmo.h>
++#   include "llamafile/llamafile.h"
 +#endif
 +
  namespace fs = std::filesystem;
  
  //
-@@ -526,6 +530,46 @@ static int subprocess_addchdir(posix_spawn_file_actions_t * actions, const char
+@@ -526,6 +531,46 @@ static int subprocess_addchdir(posix_spawn_file_actions_t * actions, const char
  #endif
  }
  
@@ -59,7 +60,7 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
  static subprocess_job_result run_job(
          const std::vector<std::string> & args,
          bool combine_stderr,
-@@ -569,15 +613,26 @@ static subprocess_job_result run_job(
+@@ -569,15 +614,26 @@ static subprocess_job_result run_job(
      posix_spawnattr_setpgroup(&attr, 0);
      posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
  
@@ -88,7 +89,39 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
      }
      posix_spawn_file_actions_destroy(&actions);
      posix_spawnattr_destroy(&attr);
-@@ -667,6 +722,16 @@ static subprocess_job_result run_job(
+@@ -589,6 +645,15 @@ static subprocess_job_result run_job(
+         return res;
+     }
+ 
++#if defined(__COSMOPOLITAN__)
++    // on Windows, kill(-pid) ends only pid (NT has no process groups): a Job Object holds what it
++    // starts too, and is ended wherever the group is (llamafile_job_attach does nothing elsewhere)
++    struct nt_job_guard {
++        intptr_t h;
++        ~nt_job_guard() { llamafile_job_close(h); }
++    } nt_job{llamafile_job_attach(pid)};
++#endif
++
+     int in_fd  = in[1];
+     int out_fd = out_pipe[0];
+     size_t written = 0;
+@@ -649,6 +714,9 @@ static subprocess_job_result run_job(
+         if (!killed && (exited || res.timed_out || stopped || (should_stop && should_stop()))) {
+             killed = true;
+             kill(-pid, SIGKILL);
++#if defined(__COSMOPOLITAN__)
++            llamafile_job_kill(nt_job.h);
++#endif
+             drain_end = now + std::chrono::milliseconds(SERVER_TOOL_SUBPROCESS_DRAIN_MS);
+         }
+         if ((exited && out_fd < 0) || now >= drain_end) {
+@@ -664,9 +732,22 @@ static subprocess_job_result run_job(
+     }
+     if (!exited) {
+         kill(-pid, SIGKILL);
++#if defined(__COSMOPOLITAN__)
++        llamafile_job_kill(nt_job.h);
++#endif
          waitpid(pid, &status, 0);
      }
  
@@ -105,7 +138,7 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
      res.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
      return res;
  }
-@@ -2124,6 +2189,13 @@ struct server_tool_exec_shell_command : server_tool {
+@@ -2124,6 +2205,13 @@ struct server_tool_exec_shell_command : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"sh", "-c", command}
              : std::vector<std::string>{"cmd", "/d", "/s", "/c", "\"" + command + "\""};
@@ -119,7 +152,7 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
  #else
          std::vector<std::string> args = {"sh", "-c", command};
  #endif
-@@ -2721,6 +2793,12 @@ struct server_tool_get_info : server_tool {
+@@ -2721,6 +2809,12 @@ struct server_tool_get_info : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"uname", "-a"}
              : std::vector<std::string>{"cmd", "/c", "ver"};

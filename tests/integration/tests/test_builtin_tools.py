@@ -15,9 +15,10 @@ The server runs with --unsecure because the default CPU-server sandbox on
 Linux and OpenBSD blocks process creation (see docs/built-in-tools.md).
 
 On Windows a timed-out command must also take down what it started:
-Cosmopolitan's kill() there ends only cmd.exe, and a program it started kept
-running and holding the output pipe, so the call returned only when that
-program ended. The server puts the command in a Job Object and ends the job.
+Cosmopolitan's kill() there ends only the process it is given (NT has no
+process groups), so what cmd.exe started kept running; with llama.cpp v0.8.0
+it also held the output pipe, so the call returned only when it ended. The
+server puts the command in a Job Object and ends the job.
 """
 
 import random
