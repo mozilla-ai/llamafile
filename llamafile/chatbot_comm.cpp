@@ -62,6 +62,17 @@ bool print_stats_core(int prompt_n, double prompt_ms, int gen_n, double gen_ms,
     return true;
 }
 
+// the command name, then the rest of the line as a single argument
+static std::vector<std::string> path_args(const char *command, const std::string &name) {
+    std::vector<std::string> args = {name};
+    std::string path(command + 1 + name.size());
+    path.erase(0, path.find_first_not_of(" \t\r\n\v\f"));
+    path.erase(path.find_last_not_of(" \t\r\n\v\f") + 1);
+    if (!path.empty())
+        args.push_back(path);
+    return args;
+}
+
 // handle irc style commands like: `/arg0 arg1 arg2`
 bool handle_command(const char *command) {
     if (!strcmp(command, "/?")) {
@@ -99,7 +110,7 @@ bool handle_command(const char *command) {
         if (!g_backend->supports_dump()) {
             err("dump not available in this mode — use --chat for direct model access");
         } else {
-            on_dump(args);
+            on_dump(path_args(command, args[0]));
         }
     } else if (args[0] == "push") {
         g_backend->on_push();
@@ -112,13 +123,7 @@ bool handle_command(const char *command) {
     } else if (args[0] == "stack") {
         on_stack(args);
     } else if (args[0] == "upload") {
-        std::vector<std::string> upload_args = {args[0]};
-        std::string path(command + 1 + args[0].size());
-        path.erase(0, path.find_first_not_of(" \t\r\n\v\f"));
-        path.erase(path.find_last_not_of(" \t\r\n\v\f") + 1);
-        if (!path.empty())
-            upload_args.push_back(path);
-        on_upload(upload_args);
+        on_upload(path_args(command, args[0]));
     } else {
         err("%s: unrecognized command", args[0].c_str());
     }
