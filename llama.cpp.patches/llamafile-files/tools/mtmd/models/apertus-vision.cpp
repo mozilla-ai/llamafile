@@ -22,6 +22,10 @@ static ggml_tensor * apertus_mul_channel_weight(
     return ggml_mul(ctx0, cur, weight_4d);
 }
 
+// conv as a sum of matmuls, one per kernel tap: im2col would need KW*KH copies of the input (about 18 GB for one
+// 3x3 conv of the largest image). Every stride 1 tap reads a contiguous run of the padded input and the output is
+// computed on the padded width, then cropped; the taps of strided convs are copied to be contiguous. A contiguous
+// src1 keeps the fast matmul paths (llamafile's tinyBLAS on CPU).
 static ggml_tensor * apertus_conv_2d(
         ggml_context * ctx0,
         ggml_tensor * cur,
@@ -29,14 +33,48 @@ static ggml_tensor * apertus_conv_2d(
         ggml_tensor * bias,
         int stride,
         int padding) {
-    // Same as ggml_conv_2d, but keep im2col in F32: ggml_conv_2d uses F16 im2col for F32 weights.
-    ggml_tensor * im2col = ggml_im2col(ctx0, weight, cur, stride, stride, padding, padding, 1, 1, true, GGML_TYPE_F32);
-    cur = ggml_mul_mat(ctx0,
-            ggml_reshape_2d(ctx0, im2col, im2col->ne[0], im2col->ne[3] * im2col->ne[2] * im2col->ne[1]),
-            ggml_reshape_2d(ctx0, weight, weight->ne[0] * weight->ne[1] * weight->ne[2], weight->ne[3]));
-    cur = ggml_reshape_4d(ctx0, cur, im2col->ne[1], im2col->ne[2], im2col->ne[3], weight->ne[3]);
-    cur = ggml_cont(ctx0, ggml_permute(ctx0, cur, 0, 1, 3, 2));
-    return apertus_add_channel_bias(ctx0, cur, bias);
+    const int64_t KW   = weight->ne[0];
+    const int64_t KH   = weight->ne[1];
+    const int64_t Cin  = weight->ne[2];
+    const int64_t Cout = weight->ne[3];
+    GGML_ASSERT(cur->ne[2] == Cin && cur->ne[3] == 1);
+
+    // [W, H, C] -> [C, W, H]
+    ggml_tensor * xc = ggml_cont(ctx0, ggml_permute(ctx0, cur, 1, 2, 0, 3));
+    if (padding > 0) {
+        xc = ggml_pad_ext(ctx0, xc, 0, 0, padding, padding, padding, padding, 0, 0);
+    }
+    const int64_t Wp = xc->ne[1];
+    const int64_t Wo = (Wp - KW) / stride + 1;
+    const int64_t Ho = (xc->ne[2] - KH) / stride + 1;
+
+    // [KW, KH, Cin, Cout] -> [Cin, Cout, KW, KH]
+    ggml_tensor * wt = KW * KH > 1 ? ggml_cont(ctx0, ggml_permute(ctx0, weight, 2, 3, 0, 1)) : ggml_reshape_2d(ctx0, weight, Cin, Cout);
+
+    const int64_t n = stride == 1 ? Wp * Ho - (KW - 1) : Wo * Ho;
+    ggml_tensor * out = nullptr;
+    for (int64_t ky = 0; ky < KH; ky++) {
+        for (int64_t kx = 0; kx < KW; kx++) {
+            ggml_tensor * wk = KW * KH > 1 ? ggml_view_2d(ctx0, wt, Cin, Cout, wt->nb[1], kx * wt->nb[2] + ky * wt->nb[3]) : wt;
+            ggml_tensor * xk;
+            if (stride == 1) {
+                xk = ggml_view_2d(ctx0, xc, Cin, n, xc->nb[1], (kx + ky * Wp) * xc->nb[1]);
+            } else {
+                xk = ggml_view_3d(ctx0, xc, Cin, Wo, Ho, stride * xc->nb[1], stride * xc->nb[2], kx * xc->nb[1] + ky * xc->nb[2]);
+                xk = ggml_reshape_2d(ctx0, ggml_cont(ctx0, xk), Cin, n);
+            }
+            ggml_tensor * yk = ggml_mul_mat(ctx0, wk, xk); // [Cout, n]
+            out = out ? ggml_add(ctx0, out, yk) : yk;
+        }
+    }
+    if (bias) {
+        out = ggml_add(ctx0, out, bias);
+    }
+
+    // [C, W, H] -> [W, H, C], dropping the padding columns of the stride 1 case
+    const int64_t row = stride == 1 ? Wp : Wo;
+    out = ggml_view_3d(ctx0, out, Cout, Wo, Ho, out->nb[1], row * out->nb[1], 0);
+    return ggml_cont(ctx0, ggml_permute(ctx0, out, 2, 0, 1, 3));
 }
 
 static ggml_tensor * apertus_group_norm(
