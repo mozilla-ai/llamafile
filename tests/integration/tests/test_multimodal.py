@@ -4,6 +4,9 @@ import pytest
 
 from utils.llamafile import LlamafileRunner
 
+# /dump prints each image position in the conversation as this character
+DUMP_IMAGE_PLACEHOLDER = "\u2051"
+
 
 @pytest.mark.multimodal
 @pytest.mark.cli
@@ -84,21 +87,24 @@ class TestMultimodalTUI:
     def test_tui_describe_image(self, llamafile, mmproj, test_image, tmp_path, timeouts):
         """Test that TUI can describe an uploaded image."""
         input_file = tmp_path / "input.txt"
-        input_file.write_text(f"/upload {test_image}\nDescribe this image briefly.\n/exit\n",
-                              encoding="utf-8")
+        input_file.write_text(
+            f"/upload {test_image}\nDescribe this image briefly.\n/dump\n/exit\n",
+            encoding="utf-8",
+        )
 
         result = llamafile.run_tui(str(input_file), extra_args=self._mmproj_args(mmproj),
                                    timeout=timeouts.tui)
 
         assert result.returncode == 0, f"TUI failed: {result.stderr}"
-        # Should have generated some description
-        assert len(result.stdout) > 0
+        assert DUMP_IMAGE_PLACEHOLDER in result.stdout, (
+            f"image is not in the conversation, stderr: {result.stderr}"
+        )
 
     def test_tui_image_question(self, llamafile, mmproj, test_image, tmp_path, timeouts):
         """Test asking a specific question about an image."""
         input_file = tmp_path / "input.txt"
         input_file.write_text(
-            f"/upload {test_image}\nWhat colors do you see in this image?\n/exit\n",
+            f"/upload {test_image}\nWhat colors do you see in this image?\n/dump\n/exit\n",
             encoding="utf-8",
         )
 
@@ -106,6 +112,9 @@ class TestMultimodalTUI:
                                    timeout=timeouts.tui)
 
         assert result.returncode == 0
+        assert DUMP_IMAGE_PLACEHOLDER in result.stdout, (
+            f"image is not in the conversation, stderr: {result.stderr}"
+        )
         # Should mention some color
         output_lower = result.stdout.lower()
         color_words = ["red", "blue", "green", "white", "black", "yellow", "color"]
