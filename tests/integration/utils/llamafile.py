@@ -1,7 +1,6 @@
 """Llamafile process runner for integration tests."""
 
 import base64
-import fcntl
 import logging
 import os
 import platform
@@ -131,10 +130,17 @@ def skip_if_bundled(executable: str) -> None:
         )
 
 
+needs_posix_pipes = pytest.mark.skipif(
+    os.name == "nt",
+    reason="read_until_idle() needs fcntl and select() on a pipe (Windows has neither)",
+)
+
+
 def read_until_idle(fd, idle_timeout=1.0, max_timeout=60.0):
     """Read from file descriptor until output stops (model finished generating).
 
     Useful for reading streaming TUI output where tokens arrive one at a time.
+    POSIX only: mark tests that call it with ``needs_posix_pipes``.
 
     Args:
         fd: File object to read from (e.g., proc.stdout)
@@ -144,6 +150,8 @@ def read_until_idle(fd, idle_timeout=1.0, max_timeout=60.0):
     Returns:
         String of all collected output
     """
+    import fcntl
+
     fileno = fd.fileno()
     flags = fcntl.fcntl(fileno, fcntl.F_GETFL)
     fcntl.fcntl(fileno, fcntl.F_SETFL, flags | os.O_NONBLOCK)

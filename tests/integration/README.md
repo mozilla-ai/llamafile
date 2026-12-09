@@ -40,6 +40,18 @@ local model collection.
 > a small model from Hugging Face. Make sure you have internet access before
 > running it, or remove the `ssl and online` invocation from the script.
 
+### Windows
+
+`run_tests.sh` needs bash. From PowerShell, run pytest through uv:
+
+```powershell
+cd tests\integration
+uv run pytest tests --executable C:\path\to\llamafile.exe --model C:\path\to\model.gguf
+```
+
+The `combined` tests that read the chat output while it runs are skipped on
+Windows: they need `fcntl` and `select()` on a pipe.
+
 ## Test Categories
 
 Use `-m` to select test categories:
