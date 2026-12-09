@@ -8,6 +8,11 @@ from utils.llamafile import LlamafileRunner
 DUMP_IMAGE_PLACEHOLDER = "\u2051"
 
 
+def read_dump(path):
+    """Return what /dump wrote to path, or "" if it wrote nothing."""
+    return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+
 @pytest.mark.multimodal
 @pytest.mark.cli
 class TestMultimodalCLI:
@@ -87,8 +92,9 @@ class TestMultimodalTUI:
     def test_tui_describe_image(self, llamafile, mmproj, test_image, tmp_path, timeouts):
         """Test that TUI can describe an uploaded image."""
         input_file = tmp_path / "input.txt"
+        dump = tmp_path / "conversation.txt"
         input_file.write_text(
-            f"/upload {test_image}\nDescribe this image briefly.\n/dump\n/exit\n",
+            f"/upload {test_image}\nDescribe this image briefly.\n/dump {dump}\n/exit\n",
             encoding="utf-8",
         )
 
@@ -96,15 +102,16 @@ class TestMultimodalTUI:
                                    timeout=timeouts.tui)
 
         assert result.returncode == 0, f"TUI failed: {result.stderr}"
-        assert DUMP_IMAGE_PLACEHOLDER in result.stdout, (
+        assert DUMP_IMAGE_PLACEHOLDER in read_dump(dump), (
             f"image is not in the conversation, stderr: {result.stderr}"
         )
 
     def test_tui_image_question(self, llamafile, mmproj, test_image, tmp_path, timeouts):
         """Test asking a specific question about an image."""
         input_file = tmp_path / "input.txt"
+        dump = tmp_path / "conversation.txt"
         input_file.write_text(
-            f"/upload {test_image}\nWhat colors do you see in this image?\n/dump\n/exit\n",
+            f"/upload {test_image}\nWhat colors do you see in this image?\n/dump {dump}\n/exit\n",
             encoding="utf-8",
         )
 
@@ -112,13 +119,15 @@ class TestMultimodalTUI:
                                    timeout=timeouts.tui)
 
         assert result.returncode == 0
-        assert DUMP_IMAGE_PLACEHOLDER in result.stdout, (
+        assert DUMP_IMAGE_PLACEHOLDER in read_dump(dump), (
             f"image is not in the conversation, stderr: {result.stderr}"
         )
         # Should mention some color
         output_lower = result.stdout.lower()
         color_words = ["red", "blue", "green", "white", "black", "yellow"]
-        assert any(color in output_lower for color in color_words)
+        assert any(color in output_lower for color in color_words), (
+            f"no colour name in the answer: {result.stdout}"
+        )
 
 
 @pytest.mark.multimodal
