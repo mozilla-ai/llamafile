@@ -1,33 +1,76 @@
 diff --git a/tools/server/server-context.cpp b/tools/server/server-context.cpp
 --- a/llama.cpp/tools/server/server-context.cpp
 +++ b/llama.cpp/tools/server/server-context.cpp
-@@ -1314,15 +1314,26 @@ private:
+@@ -1314,16 +1314,66 @@ private:
                  }
                  SRV_TRC("[mtmd] estimated worst-case memory usage of mmproj is %.2f MiB (took %.2f ms)\n", total / (1024.0 * 1024.0), t_elapsed / 1000.0);
                  GGML_ASSERT(!params_base.fit_params_target.empty());
-+                // fit_params_target follows the device list of the model (GPUs, else iGPUs, else the CPU), not the backend registry:
-+                // llamafile registers its GPU modules after the CPU backend
-+                const bool has_gpu  = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_GPU)  != nullptr;
-+                const bool has_igpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_IGPU) != nullptr;
-+                const auto fit_type = has_gpu ? GGML_BACKEND_DEVICE_TYPE_GPU : has_igpu ? GGML_BACKEND_DEVICE_TYPE_IGPU : GGML_BACKEND_DEVICE_TYPE_CPU;
-                 for (auto & [dev, size] : mmproj_mem) {
-+                    size_t id = 0;
+-                for (auto & [dev, size] : mmproj_mem) {
++                // fit_params_target has one entry per device of the model, in the order llama_prepare_model_devices()
++                // picks them, not one per backend registry entry: llamafile registers its GPU modules after the CPU backend
++                std::vector<ggml_backend_dev_t> fit_devs;
++                if (!params_base.devices.empty()) {
++                    for (ggml_backend_dev_t d : params_base.devices) {
++                        if (d) {
++                            fit_devs.push_back(d);
++                        }
++                    }
++                } else {
++                    std::vector<ggml_backend_dev_t> gpus, igpus;
                      for (size_t i = 0; i < ggml_backend_dev_count(); i++) {
 -                        if (ggml_backend_dev_get(i) == dev) {
 -                            if (i < params_base.fit_params_target.size()) {
-+                        ggml_backend_dev_t d = ggml_backend_dev_get(i);
-+                        if (ggml_backend_dev_type(d) != fit_type) {
-+                            continue;
-+                        }
-+                        if (d == dev) {
-+                            if (id < params_base.fit_params_target.size()) {
-                                 SRV_DBG("[mtmd] adding %.2f MiB to fit_params_target for device %s\n", size / (1024.0 * 1024.0), ggml_backend_dev_name(dev));
+-                                SRV_DBG("[mtmd] adding %.2f MiB to fit_params_target for device %s\n", size / (1024.0 * 1024.0), ggml_backend_dev_name(dev));
 -                                params_base.fit_params_target[i] += size;
-+                                params_base.fit_params_target[id] += size;
++                        ggml_backend_dev_t d = ggml_backend_dev_get(i);
++                        if (ggml_backend_dev_type(d) == GGML_BACKEND_DEVICE_TYPE_GPU) {
++                            if (ggml_backend_reg_name(ggml_backend_dev_backend_reg(d)) == std::string("RPC")) {
++                                fit_devs.push_back(d);
++                                continue;
++                            }
++                            ggml_backend_dev_props props;
++                            ggml_backend_dev_get_props(d, &props);
++                            const bool seen = std::any_of(gpus.begin(), gpus.end(), [&props](ggml_backend_dev_t g) {
++                                ggml_backend_dev_props g_props;
++                                ggml_backend_dev_get_props(g, &g_props);
++                                return props.device_id && g_props.device_id && strcmp(props.device_id, g_props.device_id) == 0;
++                            });
++                            if (!seen) {
++                                gpus.push_back(d);
++                            }
++                        } else if (ggml_backend_dev_type(d) == GGML_BACKEND_DEVICE_TYPE_IGPU) {
++                            if (igpus.empty() || ggml_backend_dev_backend_reg(d) == ggml_backend_dev_backend_reg(igpus.back())) {
++                                igpus.push_back(d);
                              }
-                             break;
+-                            break;
                          }
-+                        id++;
                      }
++                    fit_devs.insert(fit_devs.end(), gpus.begin(), gpus.end());
++                    if (gpus.empty()) {
++                        fit_devs.insert(fit_devs.end(), igpus.begin(), igpus.end());
++                    }
++                }
++                if (params_base.split_mode == LLAMA_SPLIT_MODE_NONE) {
++                    if (params_base.main_gpu >= 0 && params_base.main_gpu < (int) fit_devs.size()) {
++                        fit_devs = { fit_devs[params_base.main_gpu] };
++                    } else {
++                        fit_devs.clear();
++                    }
++                }
++                for (auto & [dev, size] : mmproj_mem) {
++                    size_t id = 0;
++                    const auto it = std::find(fit_devs.begin(), fit_devs.end(), dev);
++                    if (it != fit_devs.end()) {
++                        // tensor parallelism: the model has a single device made of these
++                        id = params_base.split_mode == LLAMA_SPLIT_MODE_TENSOR ? 0 : (size_t) (it - fit_devs.begin());
++                    } else if (!fit_devs.empty() || (dev && ggml_backend_dev_type(dev) != GGML_BACKEND_DEVICE_TYPE_CPU)) {
++                        // a device the model does not use; without devices, the first entry is for the host
++                        continue;
++                    }
++                    if (id < params_base.fit_params_target.size()) {
++                        SRV_DBG("[mtmd] adding %.2f MiB to fit_params_target for device %s\n", size / (1024.0 * 1024.0), dev ? ggml_backend_dev_name(dev) : "host");
++                        params_base.fit_params_target[id] += size;
++                    }
                  }
              } else {
+                 SRV_ERR("%s", "[mtmd] failed to get memory usage of mmproj\n");
