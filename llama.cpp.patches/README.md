@@ -357,6 +357,30 @@ once upstream has the same change.
 |-------|-------------|
 | *(none at v1.1.1)* | [PR #25584](https://github.com/ggml-org/llama.cpp/pull/25584) (Vulkan "tensor not allocated" on state save/restore with views after a tensor larger than the buffer type's `max_size`, upstream #29221) was carried in `ggml_src_ggml-backend.cpp.patch` through v0.8.0. Upstream fixed the same bug differently in v1.1.1 (a89559540: the planner skips zero-sized ranges, `this_size > 0 &&`), so the carried hunks were dropped in favor of upstream's code |
 
+### Apertus 1.5 image and audio input (upstream PR #33438, carried)
+
+Text support for [swiss-ai/Apertus-v1.5-8B](https://huggingface.co/swiss-ai/Apertus-v1.5-8B) is upstream since v1.1.1
+(#32880: converter, `vocab_size_out`, chat template and parser). Image and audio input is the open
+[PR #33438](https://github.com/ggml-org/llama.cpp/pull/33438) (head `0b740174ca`), carried here so that mmproj files
+converted with it work in llamafile. Drop these patches at the bump that includes it.
+
+Apertus 1.5 has no projector: its image tokenizer (EMU3.5 IBQ) and audio tokenizer (WavTokenizer) turn an image or a clip
+into discrete codes of the text vocabulary, which the language model embeds like any other token. #33438 adds a
+discrete-token output to mtmd (`mtmd_get_output_tokens()`, `mtmd_batch_get_output_tokens()`), a helper that decodes those
+tokens (`mtmd_helper_decode_tokens_chunk()`, used by `mtmd_helper_eval_chunk_single()` and so by the TUI and `--cli`), and
+the server path that calls it from `process_mtmd_chunk()`, on the thread that runs the model. The mmproj is always F32. Its
+changes to files llamafile does not build are left out: `tools/mtmd/CMakeLists.txt`, `tools/mtmd/README-dev.md`,
+`tools/mtmd/mtmd-cli.cpp`, `tests/test-mtmd-impl.cpp`, `tests/test-mtmd-c-api.c`.
+
+| Patch | Description |
+|-------|-------------|
+| `conversion___init__.py.patch`, `conversion_apertus.py.patch`, `gguf-py_gguf_constants.py.patch`, `gguf-py_gguf_gguf_writer.py.patch` | `convert_hf_to_gguf.py --mmproj` for `Apertus1p5ForConditionalGeneration`: the vision and audio tokenizer tensors (`v.encoder.*`, `v.quant_conv`, `v.codebook.weight`, `a.encoder.layers.*`, `a.codebook.weight`) and their hparams (codebook size and dimension, token offsets, channel multipliers, attention levels, image pixel limits, audio downsampling ratios, LSTM layers) |
+| `tools_mtmd_mtmd.h.patch`, `tools_mtmd_mtmd.cpp.patch`, `tools_mtmd_mtmd-helper.h.patch`, `tools_mtmd_mtmd-helper.cpp.patch` | The discrete-token output of the encoders and the helper that decodes it |
+| `tools_mtmd_mtmd-impl.h.patch`, `tools_mtmd_mtmd-model.h.patch`, `tools_mtmd_mtmd-model.cpp.patch`, `tools_mtmd_mtmd-graph.cpp.patch`, `tools_mtmd_mtmd-subcontext.h.patch`, `tools_mtmd_mtmd-subcontext.cpp.patch`, `tools_mtmd_models_models.h.patch` + `llamafile-files/tools/mtmd/models/apertus-vision.cpp`, `apertus-audio.cpp` | Projector types `apertus_vision` and `apertus_audio`: hparams, tensors, and the two encoder graphs (vision: GroupNorm/SiLU resblocks, attention, then an argmax over the codebook in chunks of 64 positions; audio: strided 1D convs, LSTM, codebook argmax) |
+| `tools_mtmd_mtmd-image.h.patch`, `tools_mtmd_mtmd-image.cpp.patch`, `tools_mtmd_mtmd-audio.h.patch`, `tools_mtmd_mtmd-audio.cpp.patch` | Preprocessing as `Apertus1p5Processor`: image smart resize within the pixel limits; the audio waveform (24 kHz) peak-normalized to -3 dBFS |
+| `tools_server_server-context.cpp.patch` | `process_mtmd_chunk()` decodes a chunk with discrete tokens through `mtmd_helper_decode_tokens_chunk()`, and passes the tokens on to the draft model when speculative decoding is on |
+| `llamafile-files/BUILD.mk` | Compiles `apertus-vision.cpp` and `apertus-audio.cpp` |
+
 ### Bug Fixes
 
 | Patch | Description |
