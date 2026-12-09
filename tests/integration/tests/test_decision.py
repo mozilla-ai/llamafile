@@ -19,7 +19,7 @@ import subprocess
 import pytest
 import requests
 
-from utils.llamafile import LlamafileRunner, read_until_idle, stop_tui, strip_ansi
+from utils.llamafile import LlamafileRunner, needs_posix_pipes, read_until_idle, stop_tui, strip_ansi
 
 pytestmark = pytest.mark.decision
 
@@ -212,6 +212,7 @@ class TestDecisionChatGates:
         assert NO_CHAT in result.stderr
 
     @pytest.mark.combined
+    @needs_posix_pipes
     def test_combined_mode_serves_decisions(self, decision_only, llamafile, server_port, timeouts):
         """the TUI says the model can't chat and shows the server's error,
         and the server answers /v1/systemone"""

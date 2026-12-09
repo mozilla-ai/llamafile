@@ -84,7 +84,8 @@ class TestMultimodalTUI:
     def test_tui_describe_image(self, llamafile, mmproj, test_image, tmp_path, timeouts):
         """Test that TUI can describe an uploaded image."""
         input_file = tmp_path / "input.txt"
-        input_file.write_text(f"/upload {test_image}\nDescribe this image briefly.\n/exit\n")
+        input_file.write_text(f"/upload {test_image}\nDescribe this image briefly.\n/exit\n",
+                              encoding="utf-8")
 
         result = llamafile.run_tui(str(input_file), extra_args=self._mmproj_args(mmproj),
                                    timeout=timeouts.tui)
@@ -97,7 +98,8 @@ class TestMultimodalTUI:
         """Test asking a specific question about an image."""
         input_file = tmp_path / "input.txt"
         input_file.write_text(
-            f"/upload {test_image}\nWhat colors do you see in this image?\n/exit\n"
+            f"/upload {test_image}\nWhat colors do you see in this image?\n/exit\n",
+            encoding="utf-8",
         )
 
         result = llamafile.run_tui(str(input_file), extra_args=self._mmproj_args(mmproj),

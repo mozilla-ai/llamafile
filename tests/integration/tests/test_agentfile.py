@@ -184,7 +184,7 @@ def run_agentfile(prompt: str, tools: str, tmp_path: Path, extra=(), cwd=None,
                           cwd=cwd or tmp_path, timeout=RUN_TIMEOUT, **detach)
     tool_calls, tool_results = [], []
     if session.exists():
-        for line in session.read_text().splitlines():
+        for line in session.read_text(encoding="utf-8").split("\n"):
             if not line.strip():
                 continue
             entry = json.loads(line)

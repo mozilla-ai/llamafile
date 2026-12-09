@@ -7,6 +7,7 @@ from utils.llamafile import (
     STATS_IDLE_LINE,
     assert_generated_rate_basis,
     assert_stats_core,
+    needs_posix_pipes,
     read_until_idle,
     stop_tui,
     strip_ansi,
@@ -42,6 +43,7 @@ class TestCombinedMode:
         finally:
             stop_tui(proc)
 
+    @needs_posix_pipes
     def test_combined_tui_and_server_simultaneously(self, llamafile, server_port, timeouts):
         """Test that both TUI and server can be used at the same time."""
         proc = llamafile.start_combined(port=server_port)
@@ -95,6 +97,7 @@ class TestCombinedMode:
 @pytest.mark.tui
 @pytest.mark.server
 @pytest.mark.combined
+@needs_posix_pipes
 class TestCombinedStats:
     """/stats in combined mode, served by ApiBackend over HTTP."""
 
