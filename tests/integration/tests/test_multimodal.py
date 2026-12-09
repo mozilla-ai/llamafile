@@ -117,7 +117,7 @@ class TestMultimodalTUI:
         )
         # Should mention some color
         output_lower = result.stdout.lower()
-        color_words = ["red", "blue", "green", "white", "black", "yellow", "color"]
+        color_words = ["red", "blue", "green", "white", "black", "yellow"]
         assert any(color in output_lower for color in color_words)
 
 
