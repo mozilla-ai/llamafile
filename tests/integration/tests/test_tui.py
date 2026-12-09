@@ -49,6 +49,22 @@ class TestTUIBasic:
         # Model should remember the name
         assert "Alice" in result.stdout
 
+    def test_tui_upload_path_with_spaces(self, llamafile, tmp_path, timeouts):
+        """Test that /upload takes the rest of the line as the path, spaces included."""
+        upload = tmp_path / "upload dir" / "notes file.txt"
+        upload.parent.mkdir()
+        upload.write_text("The access code is 7421-QX.\n", encoding="utf-8")
+        input_file = tmp_path / "input.txt"
+        input_file.write_text(f"/upload {upload}\nReply with OK.\n/dump\n/exit\n",
+                              encoding="utf-8")
+
+        result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
+
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
+        assert "7421-QX" in result.stdout, (
+            f"uploaded file is not in the /dump output, stderr: {result.stderr}"
+        )
+
     def test_tui_exits_cleanly(self, llamafile, tmp_path, timeouts):
         """Test that /exit command works."""
         input_file = tmp_path / "input.txt"

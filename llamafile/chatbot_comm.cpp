@@ -112,7 +112,13 @@ bool handle_command(const char *command) {
     } else if (args[0] == "stack") {
         on_stack(args);
     } else if (args[0] == "upload") {
-        on_upload(args);
+        std::vector<std::string> upload_args = {args[0]};
+        std::string path(command + 1 + args[0].size());
+        path.erase(0, path.find_first_not_of(" \t\r\n\v\f"));
+        path.erase(path.find_last_not_of(" \t\r\n\v\f") + 1);
+        if (!path.empty())
+            upload_args.push_back(path);
+        on_upload(upload_args);
     } else {
         err("%s: unrecognized command", args[0].c_str());
     }

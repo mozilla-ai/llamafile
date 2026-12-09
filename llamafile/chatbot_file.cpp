@@ -42,11 +42,6 @@ void on_upload(const std::vector<std::string> &args) {
             "usage: /upload PATH");
         return;
     }
-    if (args.size() > 2) {
-        err("error: too many arguments" RESET "\n"
-            "usage: /upload PATH");
-        return;
-    }
     const char *path = args[1].c_str();
     struct stat st;
     if (stat(path, &st) || !S_ISREG(st.st_mode)) {
