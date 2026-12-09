@@ -381,6 +381,15 @@ changes to files llamafile does not build are left out: `tools/mtmd/CMakeLists.t
 | `tools_server_server-context.cpp.patch` | `process_mtmd_chunk()` decodes a chunk with discrete tokens through `mtmd_helper_decode_tokens_chunk()`, and passes the tokens on to the draft model when speculative decoding is on |
 | `llamafile-files/BUILD.mk` | Compiles `apertus-vision.cpp` and `apertus-audio.cpp` |
 
+Changes on top of #33438 (checked against the transformers tokenizers: same codes for PNG images and 24 kHz audio,
+except a few near-tie argmaxes on Metal):
+
+| Patch | Description |
+|-------|-------------|
+| `conversion_apertus.py.patch` (pixel limits) | #33438 reads the image pixel limits from `size` in `preprocessor_config.json`, else from its top level. The checkpoint has no `size` and a top-level `min_pixels` of 65536, which `Apertus1p5ImageProcessor` ignores: it uses `size` or its defaults, 128x128 to 1400x1400. With 65536, images under 256x256 were upscaled and got more codes than in transformers. The converter falls back to the processor's defaults |
+| `tools_mtmd_mtmd-model.cpp.patch` (memory estimate) | The vision encoder runs at full image resolution, so its compute buffer grows with the image area. For `apertus_vision`, `mtmd_get_memory_usage()` (`no_alloc`, which the server uses to fit the context) measures it with the largest image (`image_max_pixels`), so the context leaves room for it (8.4 GB on Metal at 1392x1392). The real warmup stays small and the buffer grows when an image needs it; the CLI and TUI do not fit |
+| `llamafile-files/tools/mtmd/models/apertus-vision.cpp` (convolutions) | #33438 computes the 2D convolutions as an F32 `ggml_im2col` and a matmul. im2col holds KW*KH copies of the input, 21.9 GB of compute buffer for the largest image, more than most GPUs have. Each convolution is a sum of matmuls, one per kernel tap: a stride 1 tap reads a contiguous run of the padded input (the output is computed on the padded width and cropped once), and the taps of the strided convolutions are copied to be contiguous, so that the CPU matmuls keep TinyBLAS (with a strided `src1` the CPU backend falls back to ggml's generic dot product, built for the baseline ISA in llamafile). Largest image: 8.4 GB, codes unchanged |
+
 ### Bug Fixes
 
 | Patch | Description |

@@ -224,7 +224,20 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
              case PROJECTOR_TYPE_SENSENOVA_U1:
                  {
                      model.mm_0_w = get_tensor(mtmd_format(TN_LLAVA_PROJ, 0, "weight"));
-@@ -4728,6 +4916,8 @@ int mtmd_model::n_output_tokens_x(const mtmd_image_f32 * img) const {
+@@ -4648,6 +4836,12 @@ mtmd_models mtmd_model_load(const char * fname, const mtmd_model_params & params
+         model->hparams.custom_image_min_tokens = params.image_min_tokens;
+         model->hparams.custom_image_max_tokens = params.image_max_tokens;
+         loader.load_hparams(*model, modality);
++        if (params.no_alloc && model->proj_type == PROJECTOR_TYPE_APERTUS_VISION) {
++            // the encoder runs at full image resolution and its compute buffer grows with the image:
++            // the memory estimate (mtmd_get_memory_usage) uses the largest image, the real warmup stays small
++            const int patch = model->hparams.patch_size;
++            model->hparams.warmup_image_size = (int) std::sqrt((double) model->hparams.image_max_pixels) / patch * patch;
++        }
+         loader.load_tensors(*model, buft, params.no_alloc);
+         const std::string & def = model->hparams.gen_default_voice;
+         if (!def.empty() && model->gen_voices.find(def) == model->gen_voices.end()) {
+@@ -4728,6 +4922,8 @@ int mtmd_model::n_output_tokens_x(const mtmd_image_f32 * img) const {
          case PROJECTOR_TYPE_MINICPM_OCR_1_0:
          case PROJECTOR_TYPE_INKLING2V:
              return img->nx() / (params.patch_size * params.n_merge);
@@ -233,7 +246,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
          case PROJECTOR_TYPE_DEEPSEEKOCR:
          case PROJECTOR_TYPE_DEEPSEEKOCR2:
              return (img->nx() / params.patch_size) / 4;
-@@ -4765,6 +4955,8 @@ int mtmd_model::n_output_tokens_y(const mtmd_image_f32 * img) const {
+@@ -4765,6 +4961,8 @@ int mtmd_model::n_output_tokens_y(const mtmd_image_f32 * img) const {
          case PROJECTOR_TYPE_MINICPM_OCR_1_0:
          case PROJECTOR_TYPE_INKLING2V:
              return img->ny() / (params.patch_size * params.n_merge);
@@ -242,7 +255,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
          default:
              break;
      }
-@@ -5157,6 +5349,15 @@ int mtmd_model::n_output_tokens(const mtmd_image_f32 * img) const {
+@@ -5157,6 +5355,15 @@ int mtmd_model::n_output_tokens(const mtmd_image_f32 * img) const {
                      n_patches += h * (w + 1);
                  }
              } break;
@@ -258,7 +271,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
          default:
              GGML_ABORT("unsupported projector type");
      }
-@@ -5342,6 +5543,8 @@ int mtmd_model::n_mmproj_embd() const {
+@@ -5342,6 +5549,8 @@ int mtmd_model::n_mmproj_embd() const {
              // talker conditioning rows, the speaker projection carries their width
              return cbx_tensors.at("a.cenc.spkr_enc.weight")->ne[1];
          case PROJECTOR_TYPE_SOPRANO:

@@ -15,7 +15,7 @@ diff --git a/conversion/apertus.py b/conversion/apertus.py
  from .llama import LlamaModel
  
  
-@@ -72,3 +76,123 @@ class Apertus1p5Model(ApertusModel):
+@@ -72,3 +76,125 @@ class Apertus1p5Model(ApertusModel):
          if type(n_vocab_out) is not int or not 0 < n_vocab_out <= n_vocab:
              raise ValueError(f"Invalid output vocabulary size {n_vocab_out} for input vocabulary size {n_vocab}")
          self.gguf_writer.add_vocab_size_out(n_vocab_out)
@@ -51,7 +51,9 @@ diff --git a/conversion/apertus.py b/conversion/apertus.py
 +        assert self.hparams_audio is not None
 +        audio = self.hparams_audio
 +        vision = self.hparams_vision
-+        image_size = self.preprocessor_config.get("size", self.preprocessor_config)
++        # like Apertus1p5ImageProcessor: the limits come from `size`, else its defaults; transformers does not read the
++        # top-level min_pixels/max_pixels of the original checkpoint (min 65536 there, 16384 in the transformers layout)
++        image_size = self.preprocessor_config.get("size", {"min_pixels": 128 * 128, "max_pixels": 1400 * 1400})
 +        if not isinstance(image_size, dict) or "min_pixels" not in image_size or "max_pixels" not in image_size:
 +            raise ValueError("Apertus image processor must specify both min_pixels and max_pixels")
 +        spatial_factor = 2 ** (len(vision["channel_multiplier"]) - 1)
