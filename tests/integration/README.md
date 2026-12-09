@@ -49,6 +49,10 @@ cd tests\integration
 uv run pytest tests --executable C:\path\to\llamafile.exe --model C:\path\to\model.gguf
 ```
 
+With a vision model, pass its projector with `--mmproj C:\path\to\mmproj.gguf`
+for the `multimodal` tests; with a text-only model, skip them with
+`-m "not multimodal"`.
+
 The `combined` tests that read the chat output while it runs are skipped on
 Windows: they need `fcntl` and `select()` on a pipe.
 
