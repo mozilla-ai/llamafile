@@ -185,13 +185,19 @@ BACKEND_OPS_INCLUDES := \
 	-isystem llama.cpp/ggml/include \
 	-isystem llama.cpp/include
 
+# Both objects use the project's compile flags (COMPILE.cc). Without
+# -DGGML_MULTIPLATFORM, GGML_CALL is empty here while the ggml objects are
+# built with it, so on x86_64 a call through a GGML_CALL pointer (such as
+# ggml_backend_set_n_threads) uses the wrong calling convention and crashes.
+# Without -O2, make_test_cases_eval() needs a 4.6 MiB stack frame, more than
+# the 4 MiB main-thread stack Cosmopolitan gives a program on Windows.
 o/$(MODE)/tests/test_backend_ops_impl.o: llama.cpp/tests/test-backend-ops.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(TESTS_CPPFLAGS) $(BACKEND_OPS_INCLUDES) -Dmain=backend_ops_main -c -o $@ $<
+	$(COMPILE.cc) $(TESTS_CPPFLAGS) $(BACKEND_OPS_INCLUDES) -Dmain=backend_ops_main -o $@ $<
 
 o/$(MODE)/tests/backend_ops_harness.o: tests/backend_ops_harness.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(TESTS_CPPFLAGS) -c -o $@ $<
+	$(COMPILE.cc) $(TESTS_CPPFLAGS) -o $@ $<
 
 o/$(MODE)/tests/backend_ops_test: \
 		o/$(MODE)/tests/backend_ops_harness.o \
