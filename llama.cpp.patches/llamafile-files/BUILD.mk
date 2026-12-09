@@ -403,6 +403,8 @@ MTMD_SRCS_CPP := \
 	llama.cpp/tools/mtmd/mtmd-helper-gen.cpp \
 	llama.cpp/tools/mtmd/mtmd-audio.cpp \
 	llama.cpp/tools/mtmd/mtmd-image.cpp \
+	llama.cpp/tools/mtmd/models/apertus-audio.cpp \
+	llama.cpp/tools/mtmd/models/apertus-vision.cpp \
 	llama.cpp/tools/mtmd/models/chatterbox-gen.cpp \
 	llama.cpp/tools/mtmd/models/chatterbox-spkenc.cpp \
 	llama.cpp/tools/mtmd/models/cogvlm.cpp \
