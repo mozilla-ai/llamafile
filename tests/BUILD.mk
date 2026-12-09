@@ -187,11 +187,11 @@ BACKEND_OPS_INCLUDES := \
 
 o/$(MODE)/tests/test_backend_ops_impl.o: llama.cpp/tests/test-backend-ops.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(TESTS_CPPFLAGS) $(BACKEND_OPS_INCLUDES) -Dmain=backend_ops_main -c -o $@ $<
+	$(COMPILE.cc) $(TESTS_CPPFLAGS) $(BACKEND_OPS_INCLUDES) -Dmain=backend_ops_main -o $@ $<
 
 o/$(MODE)/tests/backend_ops_harness.o: tests/backend_ops_harness.cpp
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(TESTS_CPPFLAGS) -c -o $@ $<
+	$(COMPILE.cc) $(TESTS_CPPFLAGS) -o $@ $<
 
 o/$(MODE)/tests/backend_ops_test: \
 		o/$(MODE)/tests/backend_ops_harness.o \
