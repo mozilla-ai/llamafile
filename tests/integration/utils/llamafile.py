@@ -384,7 +384,7 @@ class LlamafileRunner:
         if extra_args:
             args.extend(extra_args)
 
-        with open(input_file, "r") as f:
+        with open(input_file, "r", encoding="utf-8") as f:
             input_data = f.read()
 
         logger.info("TUI command: %s (timeout=%.1fs)", " ".join(args), timeout)
