@@ -83,6 +83,18 @@ class TestTUIBasic:
             f"bare /dump did not print the conversation, stderr: {result.stderr}"
         )
 
+    def test_tui_upload_missing_path(self, llamafile, tmp_path, timeouts):
+        """Test that /upload without a path reports a usage error."""
+        input_file = tmp_path / "input.txt"
+        input_file.write_text("/upload\n/exit\n", encoding="utf-8")
+
+        result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
+
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
+        assert "missing file path" in result.stderr, (
+            f"no missing-path error, stderr: {result.stderr}"
+        )
+
     def test_tui_exits_cleanly(self, llamafile, tmp_path, timeouts):
         """Test that /exit command works."""
         input_file = tmp_path / "input.txt"
