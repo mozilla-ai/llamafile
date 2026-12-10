@@ -13,6 +13,13 @@ def read_dump(path):
     return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
 
 
+def assert_image_in_conversation(dump, result):
+    """Assert that /dump saw an image position in the conversation."""
+    assert DUMP_IMAGE_PLACEHOLDER in read_dump(dump), (
+        f"image is not in the conversation, stderr: {result.stderr}"
+    )
+
+
 @pytest.mark.multimodal
 @pytest.mark.cli
 class TestMultimodalCLI:
@@ -106,9 +113,7 @@ class TestMultimodalTUI:
                                    timeout=timeouts.tui)
 
         assert result.returncode == 0, f"TUI failed: {result.stderr}"
-        assert DUMP_IMAGE_PLACEHOLDER in read_dump(dump), (
-            f"image is not in the conversation, stderr: {result.stderr}"
-        )
+        assert_image_in_conversation(dump, result)
 
     def test_tui_image_question(self, llamafile, mmproj, test_image, tmp_path, timeouts):
         """Test asking a specific question about an image."""
@@ -123,9 +128,7 @@ class TestMultimodalTUI:
                                    timeout=timeouts.tui)
 
         assert result.returncode == 0
-        assert DUMP_IMAGE_PLACEHOLDER in read_dump(dump), (
-            f"image is not in the conversation, stderr: {result.stderr}"
-        )
+        assert_image_in_conversation(dump, result)
         # Should mention some color
         output_lower = result.stdout.lower()
         color_words = ["red", "blue", "green", "white", "black", "yellow"]
