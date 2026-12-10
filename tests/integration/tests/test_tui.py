@@ -49,6 +49,20 @@ class TestTUIBasic:
         # Model should remember the name
         assert "Alice" in result.stdout
 
+    def test_tui_does_not_repeat_previous_turns(self, llamafile, tmp_path, timeouts):
+        dump = tmp_path / "context.txt"
+        input_file = tmp_path / "input.txt"
+        input_file.write_text(
+            "/manual on\nThe first entry is Alpine-314.\nAcknowledged.\n"
+            f"The second entry is Cedar-817.\n/dump {dump}\n/exit\n"
+        )
+        result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
+        assert result.returncode == 0, result.stderr
+        context = dump.read_text()
+        assert context.count("The first entry is Alpine-314.") == 1
+        assert context.count("Acknowledged.") == 1
+        assert context.count("The second entry is Cedar-817.") == 1
+
     def test_tui_exits_cleanly(self, llamafile, tmp_path, timeouts):
         """Test that /exit command works."""
         input_file = tmp_path / "input.txt"
@@ -57,6 +71,30 @@ class TestTUIBasic:
         result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
 
         assert result.returncode == 0
+
+    @pytest.mark.parametrize("edit", ["pop", "undo", "forget"])
+    def test_tui_removed_turn_stays_out_of_context(self, llamafile, tmp_path, timeouts, edit):
+        dump = tmp_path / "context.txt"
+        input_file = tmp_path / "input.txt"
+        retained = "The retained note says maple.\nUnderstood.\n"
+        discarded = "The discarded note says cypress.\nNoted.\n"
+        if edit == "forget":
+            turns = discarded + retained + "/forget\n"
+        elif edit == "undo":
+            turns = retained + discarded + "/undo\n/undo\n"
+        else:
+            turns = retained + "/push\n" + discarded + "/pop\n"
+        input_file.write_text(
+            f"/manual on\n{turns}"
+            f"The replacement note says cedar.\n/dump {dump}\n/exit\n"
+        )
+        result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
+        assert result.returncode == 0, result.stderr
+        context = dump.read_text()
+        assert context.count("The retained note says maple.") == 1
+        assert "The discarded note says cypress." not in context
+        assert "Noted." not in context
+        assert context.count("The replacement note says cedar.") == 1
 
 
 @pytest.mark.tui

@@ -66,7 +66,7 @@ static std::string maintain_faint_styling(const std::string &s) {
 // Only used by DirectBackend path (API backend lets the server handle templates).
 std::string apply_chat_template_with_thinking(
     const std::vector<common_chat_msg> &past_msgs,
-    const common_chat_msg &new_msg,
+    const common_chat_msg *new_msg,
     bool add_generation_prompt) {
 
     if (!g_chat_templates)
@@ -79,7 +79,8 @@ std::string apply_chat_template_with_thinking(
 
     common_chat_templates_inputs inputs;
     inputs.messages = past_msgs;
-    inputs.messages.push_back(new_msg);
+    if (new_msg)
+        inputs.messages.push_back(*new_msg);
     inputs.use_jinja = true;
     inputs.add_generation_prompt = add_generation_prompt;
     inputs.enable_thinking = enable_thinking;
@@ -87,6 +88,14 @@ std::string apply_chat_template_with_thinking(
 
     auto chat_params = common_chat_templates_apply(g_chat_templates.get(), inputs);
     return chat_params.prompt.str();
+}
+
+bool restore_chat_messages(const std::vector<common_chat_msg> &messages) {
+    // A standalone system message is first evaluated together with the user.
+    std::string prompt;
+    if (!messages.empty() && (messages.size() > 1 || messages.front().role != "system"))
+        prompt = apply_chat_template_with_thinking(messages, nullptr, false);
+    return eval_string(prompt, DONT_ADD_SPECIAL, PARSE_SPECIAL, true);
 }
 
 void on_sigint(int sig) {
@@ -252,14 +261,18 @@ void repl(ChatBackend &backend) {
 
         // Direct backend: format and eval the prompt ourselves
         if (backend.supports_manual_mode()) {
+            const bool base_model = is_base_model();
             std::string msg;
-            if (is_base_model()) {
+            if (base_model) {
                 msg = user_content;
             } else {
-                msg = apply_chat_template_with_thinking(g_messages, user_msg, add_assi);
+                msg = apply_chat_template_with_thinking(g_messages, &user_msg, add_assi);
             }
-            if (!eval_string(msg, DONT_ADD_SPECIAL, PARSE_SPECIAL)) {
-                rewind(tokens_before);
+            if (!eval_string(msg, DONT_ADD_SPECIAL, PARSE_SPECIAL, !base_model)) {
+                // Text chat restores its own context. The other paths may have
+                // decoded part of a batch before recording any tokens.
+                if (base_model || g_mtmd)
+                    rewind(tokens_before);
                 free(line);
                 continue;
             }
