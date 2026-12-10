@@ -90,7 +90,11 @@ class TestMultimodalTUI:
         return None
 
     def test_tui_describe_image(self, llamafile, mmproj, test_image, tmp_path, timeouts):
-        """Test that TUI can describe an uploaded image."""
+        """Test that the uploaded image reaches the conversation.
+
+        This only checks the image was processed into the context; the
+        answer is checked by test_tui_image_question below.
+        """
         input_file = tmp_path / "input.txt"
         dump = tmp_path / "conversation.txt"
         input_file.write_text(
