@@ -111,11 +111,28 @@ o/$(MODE)/tests/sgemm/q8_0_layout_test: \
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 # ==============================================================================
+# Test: bf16_matmul_test (BF16 x F32 -> F32)
+# ==============================================================================
+# Unlike the other tests here, this one is fast and checks its own results,
+# so it's included in `make check`.
+
+o/$(MODE)/tests/sgemm/bf16_matmul_test.o: tests/sgemm/bf16_matmul_test.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) $(SGEMM_TEST_CPPFLAGS) -O2 -c -o $@ $<
+
+o/$(MODE)/tests/sgemm/bf16_matmul_test: \
+		o/$(MODE)/tests/sgemm/bf16_matmul_test.o \
+		$(SGEMM_TEST_DEPS)
+	@mkdir -p $(@D)
+	$(CXX) $(LDFLAGS) -fopenmp -o $@ $^ $(LDLIBS)
+
+# ==============================================================================
 # Phony target to build all sgemm tests
 # ==============================================================================
 
 .PHONY: o/$(MODE)/tests/sgemm
 o/$(MODE)/tests/sgemm: \
+	o/$(MODE)/tests/sgemm/bf16_matmul_test \
 	o/$(MODE)/tests/sgemm/sgemm_sss_test \
 	o/$(MODE)/tests/sgemm/sgemm_matmul_test \
 	o/$(MODE)/tests/sgemm/sgemm_vecdot_test \

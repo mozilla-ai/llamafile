@@ -75,6 +75,7 @@
 #include "llamafile.h"
 
 #include <errno.h>
+#include <sys/stat.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -205,6 +206,15 @@ void llamafile_sandbox_server_promises(char *out, size_t len, bool is_openbsd,
 // executable itself.
 static bool path_on_disk(const char *path) {
     return path && *path && strncmp(path, "/zip/", 5) && !access(path, F_OK);
+}
+
+static bool isdirectory(const char *path) {
+    int e = errno;
+    struct stat st;
+    if (!fstatat(AT_FDCWD, path, &st, AT_SYMLINK_NOFOLLOW))
+        return S_ISDIR(st.st_mode);
+    errno = e;
+    return false;
 }
 
 // Writes into `dir` the path that must be reachable to open `path`: the

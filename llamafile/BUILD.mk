@@ -210,6 +210,7 @@ TINYBLAS_CPU_FA_HELPERS_SRCS := \
 
 TINYBLAS_CPU_SRCS := \
 	llamafile/sgemm.cpp \
+	llamafile/tinyblas_cpu_sme.cpp \
 	$(TINYBLAS_CPU_SGEMM_SRCS) \
 	$(TINYBLAS_CPU_MIXMUL_SRCS) \
 	$(TINYBLAS_CPU_IQK_SRCS) \
@@ -505,6 +506,10 @@ o/$(MODE)/llamafile/tinyblas_cpu_mixmul_arm82.o: \
 	private TARGET_ARCH += -Xaarch64-march=armv8.2-a+dotprod+fp16
 
 # ARM64 v8.0-a baseline and unsupported have no special flags
+
+# ARM SME sets its target using pragmas, and needs -mcosmo for sysctlbyname()
+o/$(MODE)/llamafile/tinyblas_cpu_sme.o: \
+	private CPPFLAGS += -mcosmo
 
 # IQK (Integer Quantized Kernels) architecture-specific flags
 # AVX2 variant (Haswell+)
