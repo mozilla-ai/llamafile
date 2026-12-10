@@ -1,49 +1,25 @@
 diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
 --- a/llama.cpp/ggml/src/ggml-cpu/repack.cpp
 +++ b/llama.cpp/ggml/src/ggml-cpu/repack.cpp
-@@ -18,6 +18,23 @@
- 
- #include "repack.h"
- 
-+#if defined(GGML_USE_LLAMAFILE) && defined(__aarch64__)
-+#include <libc/sysv/consts/hwcap.h>
-+#include <sys/auxv.h>
-+#endif
-+
-+// llamafile compiles ggml-cpu for baseline ARMv8.0, so ggml_cpu_has_dotprod() is 0 on every CPU there: ask the CPU, like
-+// llamafile's sgemm dispatch. With dotprod, llamafile's tinyBLAS/iqk kernels take these matmuls, the repacked weights
-+// would skip them for kernels compiled without dotprod.
-+static bool ggml_repack_cpu_has_dotprod() {
-+#if defined(GGML_USE_LLAMAFILE) && defined(__aarch64__)
-+    static const bool has_dotprod = (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
-+    return has_dotprod;
-+#else
-+    return ggml_cpu_has_dotprod();
-+#endif
-+}
-+
- #if defined(__GNUC__)
- #pragma GCC diagnostic ignored "-Woverlength-strings"
- #endif
-@@ -4995,7 +5012,7 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
- #if defined(__aarch64__) && !defined(__APPLE__)
+@@ -4992,7 +4992,7 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
+                 return &q4_0_4x4_q8_0;
+             }
+         }
+-#if defined(__aarch64__) && !defined(__APPLE__)
++#if defined(__aarch64__) && !defined(__APPLE__) && !defined(GGML_CPU_GENERIC)
          // no dotprod (e.g. Cortex-A53): AArch64 only, on 32-bit ARM the 4x8 kernels run scalar code
          // not on Apple: repacked weights cannot go to BLAS (Accelerate), which is faster there for large batches
--        if (ggml_cpu_has_neon() && !ggml_cpu_has_dotprod()) {
-+        if (ggml_cpu_has_neon() && !ggml_repack_cpu_has_dotprod()) {
-             if (cur->ne[1] % 4 == 0) {
-                 return &q4_0_4x8_q8_0;
+         if (ggml_cpu_has_neon() && !ggml_cpu_has_dotprod()) {
+@@ -5127,7 +5127,7 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
+                 return &q8_0_4x4_q8_0;
              }
-@@ -5130,7 +5147,7 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
- #if defined(__aarch64__) && !defined(__APPLE__)
+         }
+-#if defined(__aarch64__) && !defined(__APPLE__)
++#if defined(__aarch64__) && !defined(__APPLE__) && !defined(GGML_CPU_GENERIC)
          // no dotprod (e.g. Cortex-A53): AArch64 only, on 32-bit ARM the 4x8 kernels run scalar code
          // not on Apple: repacked weights cannot go to BLAS (Accelerate), which is faster there for large batches
--        if (ggml_cpu_has_neon() && !ggml_cpu_has_dotprod()) {
-+        if (ggml_cpu_has_neon() && !ggml_repack_cpu_has_dotprod()) {
-             if (cur->ne[1] % 4 == 0) {
-                 return &q8_0_4x8_q8_0;
-             }
-@@ -5163,14 +5180,14 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
+         if (ggml_cpu_has_neon() && !ggml_cpu_has_dotprod()) {
+@@ -5163,14 +5163,14 @@ static const ggml::cpu::tensor_traits * ggml_repack_get_optimal_repack_type(cons
      return nullptr;
  }
  
@@ -60,7 +36,7 @@ diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
                                                         const void * data, size_t offset, size_t size) {
      GGML_ASSERT(offset == 0);
      GGML_ASSERT(size == ggml_nbytes(tensor));
-@@ -5182,13 +5199,13 @@ static void ggml_backend_cpu_repack_buffer_set_tensor(ggml_backend_buffer_t buff
+@@ -5182,13 +5182,13 @@ static void ggml_backend_cpu_repack_buffer_set_tensor(ggml_backend_buffer_t buff
      GGML_UNUSED(buffer);
  }
  
@@ -76,7 +52,7 @@ diff --git a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
      ggml_backend_buffer_t buffer = ggml_backend_buft_alloc_buffer(ggml_backend_cpu_buffer_type(), size);
  
      if (buffer == nullptr) {
-@@ -5203,7 +5220,7 @@ static ggml_backend_buffer_t ggml_backend_cpu_repack_buffer_type_alloc_buffer(gg
+@@ -5203,7 +5203,7 @@ static ggml_backend_buffer_t ggml_backend_cpu_repack_buffer_type_alloc_buffer(gg
      return buffer;
  }
  
