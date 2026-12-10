@@ -56,8 +56,11 @@ class TestTUIBasic:
         upload.write_text("The access code is 7421-QX.\n", encoding="utf-8")
         dump = tmp_path / "conversation dump.txt"
         input_file = tmp_path / "input.txt"
-        input_file.write_text(f"/upload {upload}\nReply with OK.\n/dump {dump}\n/exit\n",
-                              encoding="utf-8")
+        # extra spaces around the paths exercise the leading/trailing trim
+        input_file.write_text(
+            f"/upload   {upload}   \nReply with OK.\n/dump   {dump}   \n/exit\n",
+            encoding="utf-8",
+        )
 
         result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
 
