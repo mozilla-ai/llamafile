@@ -27,8 +27,8 @@
 // drive gpu_backend_probe()/gpu_backend_register() with injected stub
 // functions and never touch a real DSO or GPU. The handful of externs
 // gpu_backend.c needs (FLAG_verbose, llamafile_info, llamafile_log_callback_null,
-// ggml_backend_register) are provided here as test doubles so the test links
-// against gpu_backend.o alone.
+// ggml_backend_register, ggml_backend_unload, ggml_backend_reg_by_name) are
+// provided here as test doubles so the test links against gpu_backend.o alone.
 //
 
 #include "gpu_backend.h"
@@ -52,10 +52,38 @@ void llamafile_info(const char *, const char *, ...) {
 
 void llamafile_log_callback_null(int, const char *, void *) {}
 
-// Records the last registry handed to ggml so register tests can assert on it.
-static ggml_backend_reg_t g_last_registered = (ggml_backend_reg_t)-1;
+// A stand-in for ggml's registry, so register tests can assert on its order:
+// register appends a backend and unload removes it, as in ggml-backend-reg.cpp.
+static ggml_backend_reg_t g_registry[8];
+static int g_registry_len;
+static int g_register_calls;
+static ggml_backend_reg_t g_cpu_reg = (ggml_backend_reg_t)0xC0;
+
 void ggml_backend_register(ggml_backend_reg_t reg) {
-    g_last_registered = reg;
+    ++g_register_calls;
+    g_registry[g_registry_len++] = reg;
+}
+
+void ggml_backend_unload(ggml_backend_reg_t reg) {
+    int n = 0;
+    for (int i = 0; i < g_registry_len; i++) {
+        if (g_registry[i] != reg) {
+            g_registry[n++] = g_registry[i];
+        }
+    }
+    g_registry_len = n;
+}
+
+ggml_backend_reg_t ggml_backend_reg_by_name(const char *name) {
+    if (strcmp(name, "CPU") != 0) {
+        return NULL;
+    }
+    for (int i = 0; i < g_registry_len; i++) {
+        if (g_registry[i] == g_cpu_reg) {
+            return g_cpu_reg;
+        }
+    }
+    return NULL;
 }
 
 } // extern "C"
@@ -84,6 +112,7 @@ static int g_log_set_calls;
 static void log_set_spy(llamafile_log_callback, void *) { ++g_log_set_calls; }
 
 static ggml_backend_reg_t g_fake_reg = (ggml_backend_reg_t)0x1234;
+static ggml_backend_reg_t g_other_reg = (ggml_backend_reg_t)0x5678;
 static ggml_backend_reg_t reg_ok(void) { return g_fake_reg; }
 static ggml_backend_reg_t reg_null(void) { return NULL; }
 
@@ -111,6 +140,16 @@ static void init_linked_backend(GpuBackend *b, void *get_device_count, void *log
     b->get_device_count = get_device_count;
     b->get_device_description = SENTINEL;
     b->log_set = log_set;
+}
+
+// Starts a register test from the registry of a fresh process: the built-in
+// CPU backend alone, or nothing at all.
+static void reset_registry(bool with_cpu) {
+    g_registry_len = 0;
+    g_register_calls = 0;
+    if (with_cpu) {
+        g_registry[g_registry_len++] = g_cpu_reg;
+    }
 }
 
 static bool is_unlinked(const GpuBackend *b) {
@@ -232,21 +271,44 @@ static void test_probe_works_after_guarded_fault(void) {
 
 // register() forwards a real registry to ggml, and skips a NULL one.
 static void test_register_forwards_non_null_reg(void) {
-    g_last_registered = (ggml_backend_reg_t)-1;
+    reset_registry(/*with_cpu=*/false);
     GpuBackend b;
     init_linked_backend(&b, (void *)dc_two, (void *)log_set_spy);
     b.backend_reg = (void *)reg_ok;
     gpu_backend_register(&b);
-    CHECK(g_last_registered == g_fake_reg);
+    CHECK(g_registry_len == 1);
+    CHECK(g_registry[0] == g_fake_reg);
 }
 
 static void test_register_skips_null_reg(void) {
-    g_last_registered = (ggml_backend_reg_t)-1;
+    reset_registry(/*with_cpu=*/true);
     GpuBackend b;
     init_linked_backend(&b, (void *)dc_two, (void *)log_set_spy);
     b.backend_reg = (void *)reg_null;
     gpu_backend_register(&b);
-    CHECK(g_last_registered == (ggml_backend_reg_t)-1); // never called
+    CHECK(g_register_calls == 0); // never called
+    CHECK(g_registry_len == 1);
+    CHECK(g_registry[0] == g_cpu_reg);
+}
+
+// A GPU module is loaded after the built-in CPU backend. Registering it leaves
+// the GPU backends first, in the order they were loaded, and the CPU one last:
+// the order of llama.cpp's own registry, which its server's --fit code needs.
+static void test_register_keeps_cpu_backend_last(void) {
+    reset_registry(/*with_cpu=*/true);
+    GpuBackend b;
+    init_linked_backend(&b, (void *)dc_two, (void *)log_set_spy);
+    b.backend_reg = (void *)reg_ok;
+    gpu_backend_register(&b);
+    CHECK(g_registry_len == 2);
+    CHECK(g_registry[0] == g_fake_reg);
+    CHECK(g_registry[1] == g_cpu_reg);
+
+    gpu_backend_register_reg(g_other_reg);
+    CHECK(g_registry_len == 3);
+    CHECK(g_registry[0] == g_fake_reg);
+    CHECK(g_registry[1] == g_other_reg);
+    CHECK(g_registry[2] == g_cpu_reg);
 }
 
 // The ABI call helpers tolerate NULL pointers like the old per-backend wrappers.
@@ -271,6 +333,7 @@ int main(void) {
     test_probe_works_after_guarded_fault();
     test_register_forwards_non_null_reg();
     test_register_skips_null_reg();
+    test_register_keeps_cpu_backend_last();
     test_call_helpers_tolerate_null();
 
     if (g_failures) {
