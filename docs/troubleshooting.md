@@ -94,3 +94,31 @@ through CLI, it can be permanently disabled by adding the following in
 [interop]
 enabled=false
 ```
+
+### Vulkan on NVIDIA GPUs
+
+When llamafile runs on Vulkan with some NVIDIA GPUs (with `--gpu vulkan`,
+or with `--gpu auto` when the CUDA module cannot be loaded), answers to
+long prompts (images, audio, long documents) can come out wrong or
+degraded, while short chats look fine. The cause is the "flip"
+flash-attention shader that llama.cpp's Vulkan backend uses on NVIDIA GPUs
+([ggml-org/llama.cpp#31323](https://github.com/ggml-org/llama.cpp/pull/31323),
+in llamafile since the llama.cpp v1.1.1 update).
+On an NVIDIA L40S it fails 27 of llama.cpp's 6028 flash-attention tests,
+and raises the KL divergence of an 8B Q8_0 model against BF16 from 0.004
+to 0.036. Until it is fixed upstream, turn it off with an environment
+variable:
+
+```sh
+GGML_VK_DISABLE_FA_FLIP=1 ./llamafile --gpu vulkan -m model.gguf
+```
+
+On Windows, run `set GGML_VK_DISABLE_FA_FLIP=1` (cmd) or
+`$env:GGML_VK_DISABLE_FA_FLIP="1"` (PowerShell) before starting llamafile.
+
+Without the flip, prompt processing can be slower on models where every
+layer uses attention (on the L40S, an 8B model's 2048-token prompts went
+from about 5400 to 3500 tokens per second). CUDA is not affected: with a
+working CUDA module, `--gpu auto` and `--gpu nvidia` avoid the problem
+without the slowdown (see [Supported Systems](support.md) for setting up
+CUDA).
