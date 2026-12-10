@@ -1,7 +1,7 @@
 diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
 --- a/llama.cpp/tools/mtmd/mtmd-model.cpp
 +++ b/llama.cpp/tools/mtmd/mtmd-model.cpp
-@@ -1062,6 +1062,76 @@ struct mtmd_model_loader {
+@@ -1062,6 +1062,85 @@ struct mtmd_model_loader {
                                  "%s: mimo_audio: %s must be > 0\n", __func__, KEY_A_LOCAL_GROUP_SIZE));
                          }
                      } break;
@@ -12,13 +12,22 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
 +                        hparams.image_resize_pad = PAD_NONE;
 +                        get_u32(KEY_IMAGE_MIN_PIXELS, hparams.image_min_pixels);
 +                        get_u32(KEY_IMAGE_MAX_PIXELS, hparams.image_max_pixels);
++                        hparams.set_limit_image_tokens();
++                        // a custom limit moves the other limit from the GGUF if they cross
++                        if (hparams.image_max_pixels < hparams.image_min_pixels) {
++                            if (hparams.custom_image_min_tokens <= 0) {
++                                hparams.image_min_pixels = hparams.image_max_pixels;
++                            } else if (hparams.custom_image_max_tokens <= 0) {
++                                hparams.image_max_pixels = hparams.image_min_pixels;
++                            }
++                        }
 +                        get_u32(KEY_V_CODEBOOK_SIZE, hparams.codebook_size);
 +                        get_u32(KEY_V_CODEBOOK_DIM, hparams.codebook_dim);
 +                        get_u32(KEY_V_TOKEN_OFFSET, hparams.token_offset);
 +                        get_u32(KEY_V_SPATIAL_FACTOR, hparams.vision_spatial_factor);
 +                        get_u32(KEY_V_RESIDUAL_BLOCK_COUNT, hparams.vision_residual_block_count);
 +                        get_arr_int(KEY_V_CHANNEL_MULTIPLIERS, hparams.vision_channel_multipliers, true);
-+                        get_arr_int(KEY_V_ATTENTION_LEVELS, hparams.vision_attention_levels, true);
++                        get_arr_int(KEY_V_ATTENTION_LEVELS, hparams.vision_attention_levels, false);
 +                        const size_t n_stages = hparams.vision_channel_multipliers.size();
 +                        if (n_stages == 0 || n_stages > 31 ||
 +                            hparams.vision_spatial_factor != (int64_t(1) << (n_stages - 1)) ||
@@ -78,7 +87,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
                  case PROJECTOR_TYPE_ZONOS3_SPKENC:
                      {
                          // kaldi fbank front-end
-@@ -1545,6 +1615,7 @@ struct mtmd_model_loader {
+@@ -1545,6 +1624,7 @@ struct mtmd_model_loader {
                  // pocket-tts is encoder-free in the same sense: mimi convolves the raw waveform
                  // Muse Spark is encoder-free in the same sense: its conv pyramid reads the raw waveform, one channel takes the place of the mel bins
                  const bool fft_based = model.proj_type != PROJECTOR_TYPE_GEMMA4UA &&
@@ -86,7 +95,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
                                         model.proj_type != PROJECTOR_TYPE_MUSE_SPARK_AUDIO &&
                                         model.proj_type != PROJECTOR_TYPE_VIBEVOICE_ASR &&
                                         model.proj_type != PROJECTOR_TYPE_POCKETTTS_SPKENC &&
-@@ -1724,6 +1795,7 @@ struct mtmd_model_loader {
+@@ -1724,6 +1804,7 @@ struct mtmd_model_loader {
          // every vision encoder starts with a patch embedding, except the ones with their own stem
          const bool has_patch_embd = (
              model.modality  == MTMD_MODALITY_VISION &&
@@ -94,7 +103,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
              model.proj_type != PROJECTOR_TYPE_GEMMA3NV &&
              model.proj_type != PROJECTOR_TYPE_DEEPSEEKOCR &&
              model.proj_type != PROJECTOR_TYPE_DEEPSEEKOCR2);
-@@ -1745,6 +1817,8 @@ struct mtmd_model_loader {
+@@ -1745,6 +1826,8 @@ struct mtmd_model_loader {
              model.proj_type != PROJECTOR_TYPE_QWEN3TTS_SPKENC &&
              model.proj_type != PROJECTOR_TYPE_ZONOS3_SPKENC &&
              model.proj_type != PROJECTOR_TYPE_POCKETTTS_GEN &&
@@ -103,7 +112,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
              model.proj_type != PROJECTOR_TYPE_SOPRANO &&
              model.proj_type != PROJECTOR_TYPE_KOKORO &&
              model.proj_type != PROJECTOR_TYPE_TINY_VOCA &&
-@@ -4697,6 +4771,120 @@ struct mtmd_model_loader {
+@@ -4697,6 +4780,120 @@ struct mtmd_model_loader {
                      }
  
                  } break;
@@ -224,7 +233,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
              case PROJECTOR_TYPE_SENSENOVA_U1:
                  {
                      model.mm_0_w = get_tensor(mtmd_format(TN_LLAVA_PROJ, 0, "weight"));
-@@ -4929,6 +5117,12 @@ mtmd_models mtmd_model_load(const char * fname, const mtmd_model_params & params
+@@ -4929,6 +5126,12 @@ mtmd_models mtmd_model_load(const char * fname, const mtmd_model_params & params
          model->hparams.custom_image_min_tokens = params.image_min_tokens;
          model->hparams.custom_image_max_tokens = params.image_max_tokens;
          loader.load_hparams(*model, modality);
@@ -237,7 +246,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
          loader.load_tensors(*model, buft, params.no_alloc);
          const std::string & def = model->hparams.gen_default_voice;
          if (!def.empty() && model->gen_voices.find(def) == model->gen_voices.end()) {
-@@ -5009,6 +5203,8 @@ int mtmd_model::n_output_tokens_x(const mtmd_image_f32 * img) const {
+@@ -5009,6 +5212,8 @@ int mtmd_model::n_output_tokens_x(const mtmd_image_f32 * img) const {
          case PROJECTOR_TYPE_MINICPM_OCR_1_0:
          case PROJECTOR_TYPE_INKLING2V:
              return img->nx() / (params.patch_size * params.n_merge);
@@ -246,7 +255,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
          case PROJECTOR_TYPE_DEEPSEEKOCR:
          case PROJECTOR_TYPE_DEEPSEEKOCR2:
              return (img->nx() / params.patch_size) / 4;
-@@ -5046,6 +5242,8 @@ int mtmd_model::n_output_tokens_y(const mtmd_image_f32 * img) const {
+@@ -5046,6 +5251,8 @@ int mtmd_model::n_output_tokens_y(const mtmd_image_f32 * img) const {
          case PROJECTOR_TYPE_MINICPM_OCR_1_0:
          case PROJECTOR_TYPE_INKLING2V:
              return img->ny() / (params.patch_size * params.n_merge);
@@ -255,7 +264,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
          default:
              break;
      }
-@@ -5445,6 +5643,15 @@ int mtmd_model::n_output_tokens(const mtmd_image_f32 * img) const {
+@@ -5445,6 +5652,15 @@ int mtmd_model::n_output_tokens(const mtmd_image_f32 * img) const {
                      n_patches += h * (w + 1);
                  }
              } break;
@@ -271,7 +280,7 @@ diff --git a/tools/mtmd/mtmd-model.cpp b/tools/mtmd/mtmd-model.cpp
          default:
              GGML_ABORT("unsupported projector type");
      }
-@@ -5635,6 +5842,8 @@ int mtmd_model::n_mmproj_embd() const {
+@@ -5635,6 +5851,8 @@ int mtmd_model::n_mmproj_embd() const {
              // talker conditioning rows, the speaker projection carries their width
              return cbx_tensors.at("a.cenc.spkr_enc.weight")->ne[1];
          case PROJECTOR_TYPE_SOPRANO:
