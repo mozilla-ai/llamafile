@@ -157,6 +157,7 @@ LLAMAFILE_SRCS_CPP := \
 	llamafile/chatbot_hist.cpp \
 	llamafile/chatbot_logo.cpp \
 	llamafile/chatbot_main.cpp \
+	llamafile/chatbot_path.cpp \
 	llamafile/chatbot_repl.cpp \
 	llamafile/compute.cpp \
 	llamafile/datauri.cpp \

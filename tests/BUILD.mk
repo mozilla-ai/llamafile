@@ -50,6 +50,34 @@ o/$(MODE)/tests/extract_data_uris_test: \
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 # ==============================================================================
+# Test: path_args_test (/dump and /upload path parsing)
+# ==============================================================================
+#
+# path_args() lives in its own translation unit so this test links it alone,
+# without chatbot_comm.o's backend and command-dispatch dependencies. It still
+# includes chatbot.h, so the jinja objects chat.h pulls in are needed.
+
+PATH_ARGS_TEST_DEPS := \
+	o/$(MODE)/llamafile/chatbot_path.o \
+	o/$(MODE)/llama.cpp/common/build-info.cpp.o \
+	o/$(MODE)/llama.cpp/common/jinja/caps.cpp.o \
+	o/$(MODE)/llama.cpp/common/jinja/lexer.cpp.o \
+	o/$(MODE)/llama.cpp/common/jinja/parser.cpp.o \
+	o/$(MODE)/llama.cpp/common/jinja/runtime.cpp.o \
+	o/$(MODE)/llama.cpp/common/jinja/string.cpp.o \
+	o/$(MODE)/llama.cpp/common/jinja/value.cpp.o
+
+o/$(MODE)/tests/path_args_test.o: tests/path_args_test.cpp
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) $(TESTS_CPPFLAGS) -c -o $@ $<
+
+o/$(MODE)/tests/path_args_test: \
+		o/$(MODE)/tests/path_args_test.o \
+		$(PATH_ARGS_TEST_DEPS)
+	@mkdir -p $(@D)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+# ==============================================================================
 # Test: print_image_test (uploaded image preview memory bounds)
 # ==============================================================================
 #
@@ -232,6 +260,7 @@ o/$(MODE)/tests: \
 	o/$(MODE)/tests/extract_data_uris_test.runs \
 	o/$(MODE)/tests/fa_helpers_test.runs \
 	o/$(MODE)/tests/gpu_backend_test.runs \
+	o/$(MODE)/tests/path_args_test.runs \
 	o/$(MODE)/tests/print_image_test.runs \
 	o/$(MODE)/tests/sandbox_test.runs \
 	o/$(MODE)/tests/transcribefile_smoke.runs

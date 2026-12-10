@@ -95,6 +95,7 @@ bool eval_token(int);
 bool eval_tokens(std::vector<int>);
 bool handle_command(const char *);
 bool is_base_model();
+std::vector<std::string> path_args(const char *, const std::string &);
 bool out_of_context(int);
 char *on_hint(const char *, const char **, const char **);
 const char *get_role_color(enum Role);
