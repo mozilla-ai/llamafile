@@ -9,7 +9,7 @@ diff --git a/tools/mtmd/mtmd-image.cpp b/tools/mtmd/mtmd-image.cpp
  #include <vector>
  
  void mtmd_image_preproc_out::append(const mtmd_hparams & hparams, const mtmd_image_u8 & img, bool normalized) {
-@@ -993,6 +994,61 @@ mtmd_image_preproc_out mtmd_image_preprocessor_glm5v::preprocess(const mtmd_imag
+@@ -993,6 +994,69 @@ mtmd_image_preproc_out mtmd_image_preprocessor_glm5v::preprocess(const mtmd_imag
      return output;
  }
  
@@ -37,6 +37,14 @@ diff --git a/tools/mtmd/mtmd-image.cpp b/tools/mtmd/mtmd-image.cpp
 +        const double beta = std::sqrt(min_pixels / (height * width));
 +        h_bar = std::ceil(height * beta / spatial_factor) * spatial_factor;
 +        w_bar = std::ceil(width * beta / spatial_factor) * spatial_factor;
++    }
++    // rounding up can exceed max_pixels when the limits are close: shrink the longer side
++    if (h_bar * w_bar > max_pixels) {
++        if (h_bar >= w_bar) {
++            h_bar = std::max(double(spatial_factor), std::floor(max_pixels / w_bar / spatial_factor) * spatial_factor);
++        } else {
++            w_bar = std::max(double(spatial_factor), std::floor(max_pixels / h_bar / spatial_factor) * spatial_factor);
++        }
 +    }
 +    if (h_bar <= 0 || w_bar <= 0 || h_bar > std::numeric_limits<int>::max() ||
 +        w_bar > std::numeric_limits<int>::max()) {
