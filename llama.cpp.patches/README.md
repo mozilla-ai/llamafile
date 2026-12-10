@@ -357,6 +357,41 @@ once upstream has the same change.
 |-------|-------------|
 | *(none at v1.1.1)* | [PR #25584](https://github.com/ggml-org/llama.cpp/pull/25584) (Vulkan "tensor not allocated" on state save/restore with views after a tensor larger than the buffer type's `max_size`, upstream #29221) was carried in `ggml_src_ggml-backend.cpp.patch` through v0.8.0. Upstream fixed the same bug differently in v1.1.1 (a89559540: the planner skips zero-sized ranges, `this_size > 0 &&`), so the carried hunks were dropped in favor of upstream's code |
 
+### Apertus 1.5 image and audio input (upstream PR #33438, carried)
+
+Text support for [swiss-ai/Apertus-v1.5-8B](https://huggingface.co/swiss-ai/Apertus-v1.5-8B) is upstream since v1.1.1
+(#32880: converter, `vocab_size_out`, chat template and parser). Image and audio input is the open
+[PR #33438](https://github.com/ggml-org/llama.cpp/pull/33438) (head `0b740174ca`), carried here so that mmproj files
+converted with it work in llamafile. Drop these patches at the bump that includes it.
+
+Apertus 1.5 has no projector: its image tokenizer (EMU3.5 IBQ) and audio tokenizer (WavTokenizer) turn an image or a clip
+into discrete codes of the text vocabulary, which the language model embeds like any other token. #33438 adds a
+discrete-token output to mtmd (`mtmd_get_output_tokens()`, `mtmd_batch_get_output_tokens()`), a helper that decodes those
+tokens (`mtmd_helper_decode_tokens_chunk()`, used by `mtmd_helper_eval_chunk_single()` and so by the TUI and `--cli`), and
+the server path that calls it from `process_mtmd_chunk()`, on the thread that runs the model. The mmproj is always F32. Its
+changes to files llamafile does not build are left out: `tools/mtmd/CMakeLists.txt`, `tools/mtmd/README-dev.md`,
+`tools/mtmd/mtmd-cli.cpp`, `tests/test-mtmd-impl.cpp`, `tests/test-mtmd-c-api.c`.
+
+| Patch | Description |
+|-------|-------------|
+| `conversion___init__.py.patch`, `conversion_apertus.py.patch`, `gguf-py_gguf_constants.py.patch`, `gguf-py_gguf_gguf_writer.py.patch` | `convert_hf_to_gguf.py --mmproj` for `Apertus1p5ForConditionalGeneration`: the vision and audio tokenizer tensors (`v.encoder.*`, `v.quant_conv`, `v.codebook.weight`, `a.encoder.layers.*`, `a.codebook.weight`) and their hparams (codebook size and dimension, token offsets, channel multipliers, attention levels, image pixel limits, audio downsampling ratios, LSTM layers) |
+| `tools_mtmd_mtmd.h.patch`, `tools_mtmd_mtmd.cpp.patch`, `tools_mtmd_mtmd-helper.h.patch`, `tools_mtmd_mtmd-helper.cpp.patch` | The discrete-token output of the encoders and the helper that decodes it |
+| `tools_mtmd_mtmd-impl.h.patch`, `tools_mtmd_mtmd-model.h.patch`, `tools_mtmd_mtmd-model.cpp.patch`, `tools_mtmd_mtmd-graph.cpp.patch`, `tools_mtmd_mtmd-subcontext.h.patch`, `tools_mtmd_mtmd-subcontext.cpp.patch`, `tools_mtmd_models_models.h.patch` + `llamafile-files/tools/mtmd/models/apertus-vision.cpp`, `apertus-audio.cpp` | Projector types `apertus_vision` and `apertus_audio`: hparams, tensors, and the two encoder graphs (vision: GroupNorm/SiLU resblocks, attention, then an argmax over the codebook in chunks of 64 positions; audio: strided 1D convs, LSTM, codebook argmax) |
+| `tools_mtmd_mtmd-image.h.patch`, `tools_mtmd_mtmd-image.cpp.patch`, `tools_mtmd_mtmd-audio.h.patch`, `tools_mtmd_mtmd-audio.cpp.patch` | Preprocessing as `Apertus1p5Processor`: image smart resize within the pixel limits; the audio waveform (24 kHz) peak-normalized to -3 dBFS |
+| `tools_server_server-context.cpp.patch` | `process_mtmd_chunk()` decodes a chunk with discrete tokens through `mtmd_helper_decode_tokens_chunk()`, and passes the tokens on to the draft model when speculative decoding is on |
+| `llamafile-files/BUILD.mk` | Compiles `apertus-vision.cpp` and `apertus-audio.cpp` |
+
+Changes on top of #33438 (checked against the transformers tokenizers: same codes for PNG images and 24 kHz audio,
+except a few near-tie argmaxes on Metal):
+
+| Patch | Description |
+|-------|-------------|
+| `conversion_apertus.py.patch` (pixel limits) | #33438 reads the image pixel limits from `size` in `preprocessor_config.json`, else from its top level. The checkpoint has no `size` and a top-level `min_pixels` of 65536, which `Apertus1p5ImageProcessor` ignores: it uses `size` or its defaults, 128x128 to 1400x1400. With 65536, images under 256x256 were upscaled and got more codes than in transformers. The converter falls back to the processor's defaults |
+| `tools_mtmd_mtmd-model.cpp.patch` (memory estimate) | The vision encoder runs at full image resolution, so its compute buffer grows with the image area. For `apertus_vision`, `mtmd_get_memory_usage()` (`no_alloc`, which the server uses to fit the context) measures it with the largest image (`image_max_pixels`), so the context leaves room for it (8.4 GB on Metal at 1392x1392). The real warmup stays small and the buffer grows when an image needs it; the CLI and TUI do not fit |
+| `llamafile-files/tools/mtmd/models/apertus-vision.cpp` (convolutions) | #33438 computes the 2D convolutions as an F32 `ggml_im2col` and a matmul. im2col holds KW*KH copies of the input, 21.9 GB of compute buffer for the largest image, more than most GPUs have. Each convolution is a sum of matmuls, one per kernel tap: a stride 1 tap reads a contiguous run of the padded input (the output is computed on the padded width and cropped once), and the taps of the strided convolutions are copied to be contiguous, so that the CPU matmuls keep TinyBLAS (with a strided `src1` the CPU backend falls back to ggml's generic dot product, built for the baseline ISA in llamafile). Largest image: 8.4 GB, codes unchanged |
+| `tools_mtmd_mtmd-model.cpp.patch` (image token limits) | `--image-min-tokens` and `--image-max-tokens` set the pixel limits of `apertus_vision` as for the other projectors (tokens x 16 x 16): #33438 used only the limits from the GGUF. A limit given alone that crosses the other one moves it, so `--image-max-tokens` below the model's minimum still loads. The memory estimate follows the new maximum. `tools_mtmd_mtmd-image.cpp.patch`: when the limits are close, rounding the grid up to the minimum could exceed the maximum (a 16x16 image with `--image-max-tokens 32` got 36 codes); the grid now shrinks to fit, the longer side first, so the maximum wins over the minimum. A maximum smaller than one 16x16 cell is rejected at load. With the model's own limits this never happens, so the codes stay those of transformers |
+| `tools_mtmd_mtmd-model.cpp.patch` (attention levels) | `clip.vision.attention_levels` is optional: the converter writes no key for an empty list (`GGUFWriter.add_array()` skips it), and #33438's loader required it |
+
 ### Bug Fixes
 
 | Patch | Description |

@@ -1,0 +1,11 @@
+diff --git a/conversion/__init__.py b/conversion/__init__.py
+--- a/llama.cpp/conversion/__init__.py
++++ b/llama.cpp/conversion/__init__.py
+@@ -364,6 +364,7 @@ TEXT_MODEL_MAP: dict[str, str] = {
+ 
+ 
+ MMPROJ_MODEL_MAP: dict[str, str] = {
++    "Apertus1p5ForConditionalGeneration": "apertus",
+     "AudioFlamingo3ForConditionalGeneration": "ultravox",
+     "ChatterboxModel": "chatterbox",
+     "ClefModel": "clef",
