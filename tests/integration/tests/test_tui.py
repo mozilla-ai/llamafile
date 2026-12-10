@@ -49,6 +49,52 @@ class TestTUIBasic:
         # Model should remember the name
         assert "Alice" in result.stdout
 
+    def test_tui_upload_and_dump_paths_with_spaces(self, llamafile, tmp_path, timeouts):
+        """Test that /upload and /dump take the rest of the line as the path, spaces included."""
+        upload = tmp_path / "upload dir" / "notes file.txt"
+        upload.parent.mkdir()
+        upload.write_text("The access code is 7421-QX.\n", encoding="utf-8")
+        dump = tmp_path / "conversation dump.txt"
+        input_file = tmp_path / "input.txt"
+        # extra spaces around the paths exercise the leading/trailing trim
+        input_file.write_text(
+            f"/upload   {upload}   \nReply with OK.\n/dump   {dump}   \n/exit\n",
+            encoding="utf-8",
+        )
+
+        result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
+
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
+        assert dump.exists(), f"/dump wrote no file, stderr: {result.stderr}"
+        assert "7421-QX" in dump.read_text(encoding="utf-8", errors="replace"), (
+            f"uploaded file is not in the conversation, stderr: {result.stderr}"
+        )
+
+    def test_tui_dump_to_stdout(self, llamafile, tmp_path, timeouts):
+        """Test that /dump without a file prints the conversation to stdout."""
+        marker = "ZQXJK-marker"
+        input_file = tmp_path / "input.txt"
+        input_file.write_text(f"{marker}\n/dump\n/exit\n", encoding="utf-8")
+
+        result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
+
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
+        assert marker in strip_ansi(result.stdout), (
+            f"bare /dump did not print the conversation, stderr: {result.stderr}"
+        )
+
+    def test_tui_upload_missing_path(self, llamafile, tmp_path, timeouts):
+        """Test that /upload without a path reports a usage error."""
+        input_file = tmp_path / "input.txt"
+        input_file.write_text("/upload\n/exit\n", encoding="utf-8")
+
+        result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
+
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
+        assert "missing file path" in result.stderr, (
+            f"no missing-path error, stderr: {result.stderr}"
+        )
+
     def test_tui_exits_cleanly(self, llamafile, tmp_path, timeouts):
         """Test that /exit command works."""
         input_file = tmp_path / "input.txt"

@@ -57,7 +57,9 @@ dumps raw tokens for current conversation history. special tokens are\n\
 printed in the a model specific chat syntax. this is useful for seeing\n\
 specifically what data is being evaluated by the model. by default it\n\
 will be printed to the terminal. if a FILE argument is specified, then\n\
-the raw conversation history will be written to that filename.\n\
+the raw conversation history will be written to that filename. FILE is\n\
+the rest of the line, so it may contain spaces; there is no quoting or\n\
+backslash escaping.\n\
 ");
     } else if (args[1] == "exit") {
         fprintf(stderr, "\
@@ -136,6 +138,8 @@ shares file from local hard drive with assistant. if this is a text file\n\
 then a markdown system prompt is generated and added to the conversation\n\
 history that gives the assistant readonly access to the file content and\n\
 metadata. files with nul characters in them are currently not supported.\n\
+the path is the rest of the line, so it may contain spaces; there is no\n\
+quoting or backslash escaping.\n\
 image files (jpg/png/gif) may be uploaded if you specified a clip vision\n\
 model (e.g. LLaVA) earlier when running llamafile with the --mmproj flag\n\
 ");

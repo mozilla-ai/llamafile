@@ -4,6 +4,21 @@ import pytest
 
 from utils.llamafile import LlamafileRunner
 
+# /dump prints each image position in the conversation as this character
+DUMP_IMAGE_PLACEHOLDER = "\u2051"
+
+
+def read_dump(path):
+    """Return what /dump wrote to path, or "" if it wrote nothing."""
+    return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+
+def assert_image_in_conversation(dump, result):
+    """Assert that /dump saw an image position in the conversation."""
+    assert DUMP_IMAGE_PLACEHOLDER in read_dump(dump), (
+        f"image is not in the conversation, stderr: {result.stderr}"
+    )
+
 
 @pytest.mark.multimodal
 @pytest.mark.cli
@@ -82,34 +97,44 @@ class TestMultimodalTUI:
         return None
 
     def test_tui_describe_image(self, llamafile, mmproj, test_image, tmp_path, timeouts):
-        """Test that TUI can describe an uploaded image."""
+        """Test that the uploaded image reaches the conversation.
+
+        This only checks the image was processed into the context; the
+        answer is checked by test_tui_image_question below.
+        """
         input_file = tmp_path / "input.txt"
-        input_file.write_text(f"/upload {test_image}\nDescribe this image briefly.\n/exit\n",
-                              encoding="utf-8")
-
-        result = llamafile.run_tui(str(input_file), extra_args=self._mmproj_args(mmproj),
-                                   timeout=timeouts.tui)
-
-        assert result.returncode == 0, f"TUI failed: {result.stderr}"
-        # Should have generated some description
-        assert len(result.stdout) > 0
-
-    def test_tui_image_question(self, llamafile, mmproj, test_image, tmp_path, timeouts):
-        """Test asking a specific question about an image."""
-        input_file = tmp_path / "input.txt"
+        dump = tmp_path / "conversation.txt"
         input_file.write_text(
-            f"/upload {test_image}\nWhat colors do you see in this image?\n/exit\n",
+            f"/upload {test_image}\nDescribe this image briefly.\n/dump {dump}\n/exit\n",
             encoding="utf-8",
         )
 
         result = llamafile.run_tui(str(input_file), extra_args=self._mmproj_args(mmproj),
                                    timeout=timeouts.tui)
 
-        assert result.returncode == 0
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
+        assert_image_in_conversation(dump, result)
+
+    def test_tui_image_question(self, llamafile, mmproj, test_image, tmp_path, timeouts):
+        """Test asking a specific question about an image."""
+        input_file = tmp_path / "input.txt"
+        dump = tmp_path / "conversation.txt"
+        input_file.write_text(
+            f"/upload {test_image}\nWhat colors do you see in this image?\n/dump {dump}\n/exit\n",
+            encoding="utf-8",
+        )
+
+        result = llamafile.run_tui(str(input_file), extra_args=self._mmproj_args(mmproj),
+                                   timeout=timeouts.tui)
+
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
+        assert_image_in_conversation(dump, result)
         # Should mention some color
         output_lower = result.stdout.lower()
-        color_words = ["red", "blue", "green", "white", "black", "yellow", "color"]
-        assert any(color in output_lower for color in color_words)
+        color_words = ["red", "blue", "green", "white", "black", "yellow"]
+        assert any(color in output_lower for color in color_words), (
+            f"no colour name in the answer: {result.stdout}"
+        )
 
 
 @pytest.mark.multimodal

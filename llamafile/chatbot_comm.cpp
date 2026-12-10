@@ -99,7 +99,7 @@ bool handle_command(const char *command) {
         if (!g_backend->supports_dump()) {
             err("dump not available in this mode — use --chat for direct model access");
         } else {
-            on_dump(args);
+            on_dump(path_args(command, args[0]));
         }
     } else if (args[0] == "push") {
         g_backend->on_push();
@@ -112,7 +112,7 @@ bool handle_command(const char *command) {
     } else if (args[0] == "stack") {
         on_stack(args);
     } else if (args[0] == "upload") {
-        on_upload(args);
+        on_upload(path_args(command, args[0]));
     } else {
         err("%s: unrecognized command", args[0].c_str());
     }
