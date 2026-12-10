@@ -9,7 +9,7 @@ diff --git a/tools/mtmd/mtmd-image.cpp b/tools/mtmd/mtmd-image.cpp
  #include <vector>
  
  void mtmd_image_preproc_out::append(const mtmd_hparams & hparams, const mtmd_image_u8 & img, bool normalized) {
-@@ -993,6 +994,69 @@ mtmd_image_preproc_out mtmd_image_preprocessor_glm5v::preprocess(const mtmd_imag
+@@ -993,6 +994,70 @@ mtmd_image_preproc_out mtmd_image_preprocessor_glm5v::preprocess(const mtmd_imag
      return output;
  }
  
@@ -19,7 +19,7 @@ diff --git a/tools/mtmd/mtmd-image.cpp b/tools/mtmd/mtmd-image.cpp
 +
 +mtmd_image_size mtmd_apertus_image_calc_size(mtmd_image_size original_size, int spatial_factor, int min_pixels, int max_pixels) {
 +    if (original_size.width <= 0 || original_size.height <= 0 || spatial_factor <= 0 ||
-+        min_pixels <= 0 || max_pixels < min_pixels) {
++        min_pixels <= 0 || max_pixels < min_pixels || max_pixels < spatial_factor * spatial_factor) {
 +        throw std::runtime_error("invalid Apertus image dimensions or pixel limits");
 +    }
 +    const double height = original_size.height;
@@ -38,12 +38,13 @@ diff --git a/tools/mtmd/mtmd-image.cpp b/tools/mtmd/mtmd-image.cpp
 +        h_bar = std::ceil(height * beta / spatial_factor) * spatial_factor;
 +        w_bar = std::ceil(width * beta / spatial_factor) * spatial_factor;
 +    }
-+    // rounding up can exceed max_pixels when the limits are close: shrink the longer side
++    // rounding up can exceed max_pixels when the limits are close: shrink the longer side, then the other one
 +    if (h_bar * w_bar > max_pixels) {
-+        if (h_bar >= w_bar) {
-+            h_bar = std::max(double(spatial_factor), std::floor(max_pixels / w_bar / spatial_factor) * spatial_factor);
-+        } else {
-+            w_bar = std::max(double(spatial_factor), std::floor(max_pixels / h_bar / spatial_factor) * spatial_factor);
++        double & longer = h_bar >= w_bar ? h_bar : w_bar;
++        double & shorter = h_bar >= w_bar ? w_bar : h_bar;
++        longer = std::max(double(spatial_factor), std::floor(max_pixels / shorter / spatial_factor) * spatial_factor);
++        if (longer * shorter > max_pixels) {
++            shorter = std::max(double(spatial_factor), std::floor(max_pixels / longer / spatial_factor) * spatial_factor);
 +        }
 +    }
 +    if (h_bar <= 0 || w_bar <= 0 || h_bar > std::numeric_limits<int>::max() ||
