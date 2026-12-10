@@ -67,6 +67,19 @@ class TestTUIBasic:
             f"uploaded file is not in the conversation, stderr: {result.stderr}"
         )
 
+    def test_tui_dump_to_stdout(self, llamafile, tmp_path, timeouts):
+        """Test that /dump without a file prints the conversation to stdout."""
+        marker = "ZQXJK-marker"
+        input_file = tmp_path / "input.txt"
+        input_file.write_text(f"{marker}\n/dump\n/exit\n", encoding="utf-8")
+
+        result = llamafile.run_tui(str(input_file), timeout=timeouts.tui)
+
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
+        assert marker in strip_ansi(result.stdout), (
+            f"bare /dump did not print the conversation, stderr: {result.stderr}"
+        )
+
     def test_tui_exits_cleanly(self, llamafile, tmp_path, timeouts):
         """Test that /exit command works."""
         input_file = tmp_path / "input.txt"
