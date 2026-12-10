@@ -127,7 +127,7 @@ class TestMultimodalTUI:
         result = llamafile.run_tui(str(input_file), extra_args=self._mmproj_args(mmproj),
                                    timeout=timeouts.tui)
 
-        assert result.returncode == 0
+        assert result.returncode == 0, f"TUI failed: {result.stderr}"
         assert_image_in_conversation(dump, result)
         # Should mention some color
         output_lower = result.stdout.lower()
