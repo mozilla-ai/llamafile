@@ -37,6 +37,7 @@
 
 #define _COSMO_SOURCE  // exposes cosmo extensions like makedirs()
 
+#include "gpu_backend.h"
 #include "llamafile.h"
 #include <cosmo.h>
 #include <dlfcn.h>
@@ -237,13 +238,6 @@ static const struct MetalSource {
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/upscale.metal", "kernels/upscale.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/wkv.metal", "kernels/wkv.metal"},
 };
-
-// Forward declarations for ggml backend types
-typedef struct ggml_backend * ggml_backend_t;
-typedef struct ggml_backend_reg * ggml_backend_reg_t;
-
-// Function to register a backend with ggml (from ggml-backend.h)
-extern void ggml_backend_register(ggml_backend_reg_t reg);
 
 // Log callback type (must match ggml_log_callback from ggml.h)
 typedef void (*llamafile_log_callback)(int level, const char *text, void *user_data);
@@ -617,7 +611,7 @@ static bool ImportMetalImpl(void) {
             if (g_metal.backend_metal_reg) {
                 ggml_backend_reg_t reg = g_metal.backend_metal_reg();
                 if (reg) {
-                    ggml_backend_register(reg);
+                    gpu_backend_register_reg(reg);
                     llamafile_info("metal", "Metal backend registered with GGML");
                 }
             }

@@ -122,9 +122,15 @@ bool gpu_backend_probe_oop(GpuBackend *b);
 // exit_status.c leaves that code as Cosmopolitan encodes it.
 bool gpu_backend_is_probe_child(void);
 
+// Register a GPU module with ggml and move the built-in CPU backend behind it.
+// llama.cpp's own builds register every GPU backend before the CPU one, and
+// its server relies on that order to match a device to its --fit target.
+// Metal registers through this too.
+void gpu_backend_register_reg(ggml_backend_reg_t reg);
+
 // Call backend_reg() and, if it returns a registry, hand it to
-// ggml_backend_register(), logging "<name> backend registered with GGML". Safe
-// to call only after gpu_backend_probe() returned true.
+// gpu_backend_register_reg(), logging "<name> backend registered with GGML".
+// Safe to call only after gpu_backend_probe() returned true.
 void gpu_backend_register(GpuBackend *b);
 
 // ABI-correct invocation helpers (ms_abi on Windows, sysv elsewhere). Each
