@@ -300,6 +300,12 @@ to surface during your testing:
     `ui_missing_assets` must mirror upstream's `ui_missing_assets` /
     `ui_validate_assets` (upstream's `tools/ui/embed.cpp` is gone since b11100;
     see Web UI below and `llama.cpp.patches/README.md`).
+  - **`gpu_backend_register_reg()` ↔ `ggml_backend_registry()`** — upstream's
+    registry constructor (`ggml/src/ggml-backend-reg.cpp`) registers every GPU
+    backend before the CPU one, and upstream code may count on that order (the
+    server's mmproj `--fit` reservation does). llamafile loads its GPU module
+    after the built-in CPU backend, so `llamafile/gpu_backend.c` moves the CPU
+    backend behind it. If the constructor's order changes, change the helper.
 - **Web UI shipping** changes upstream most cycles, but the *structure* is
   durable. The serve half is upstream's `tools/server/server-http.cpp`, which
   llamafile does not patch: it serves what the generated `ui.{cpp,h}` embed.

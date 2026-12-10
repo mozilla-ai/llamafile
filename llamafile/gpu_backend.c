@@ -32,8 +32,10 @@
 
 extern char **environ;
 
-// Register a backend with ggml (from ggml-backend.h).
+// From ggml-backend.h.
 extern void ggml_backend_register(ggml_backend_reg_t reg);
+extern void ggml_backend_unload(ggml_backend_reg_t reg);
+extern ggml_backend_reg_t ggml_backend_reg_by_name(const char *name);
 
 // =============================================================================
 // ABI-correct call helpers
@@ -249,13 +251,22 @@ bool gpu_backend_probe(GpuBackend *b) {
     return true;
 }
 
+void gpu_backend_register_reg(ggml_backend_reg_t reg) {
+    ggml_backend_register(reg);
+    ggml_backend_reg_t cpu = ggml_backend_reg_by_name("CPU");
+    if (cpu) {
+        ggml_backend_unload(cpu);
+        ggml_backend_register(cpu);
+    }
+}
+
 void gpu_backend_register(GpuBackend *b) {
     // No crash guard here: register() runs only after gpu_backend_probe()
     // succeeded, so the DSO's driver/instance init already completed without
     // faulting and reg() just returns the (cached) registry.
     ggml_backend_reg_t reg = gpu_call_reg(b->backend_reg);
     if (reg) {
-        ggml_backend_register(reg);
+        gpu_backend_register_reg(reg);
         llamafile_info(b->desc->tag, "%s backend registered with GGML", b->desc->name);
     }
 }
