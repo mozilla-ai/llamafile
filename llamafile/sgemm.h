@@ -30,6 +30,8 @@ bool llamafile_sgemm(const struct ggml_compute_params *, int64_t, int64_t, int64
 #endif
 bool llamafile_mixmul(const struct ggml_compute_params *, const struct ggml_tensor *,
                       const struct ggml_tensor *, const struct ggml_tensor *, struct ggml_tensor *);
+bool llamafile_mul_mat_sme(const struct ggml_compute_params *, struct ggml_tensor *);
+size_t llamafile_mul_mat_sme_needs(const struct ggml_tensor *, int);
 size_t llamafile_mixmul_needs(const struct ggml_tensor *, const struct ggml_tensor *,
                               const struct ggml_tensor *);
 

@@ -82,7 +82,11 @@ void install_diag_signal_handlers() {
     // already have a graceful-shutdown handler upstream and we don't
     // want to clobber it.
     int sigs[] = {
-        SIGCHLD, SIGPIPE, SIGURG, SIGIO, SIGALRM,
+        SIGCHLD, SIGPIPE, SIGURG,
+#ifdef SIGIO
+        SIGIO,
+#endif
+        SIGALRM,
         SIGHUP,  SIGUSR1, SIGUSR2, SIGWINCH,
 #ifdef SIGINFO
         SIGINFO,

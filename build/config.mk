@@ -16,7 +16,7 @@ GGML_COMMIT := $(shell cd llama.cpp/ggml 2>/dev/null && git rev-parse --short HE
 # ==============================================================================
 
 PREFIX = /usr/local
-COSMOCC = .cosmocc/4.0.2
+COSMOCC = .cosmocc/5.0.0
 TOOLCHAIN = $(COSMOCC)/bin/cosmo
 
 CC = $(TOOLCHAIN)cc
@@ -74,3 +74,6 @@ distclean:; rm -rf o .cosmocc
 
 .cosmocc/4.0.2:
 	build/download-cosmocc.sh $@ 4.0.2 85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
+
+.cosmocc/5.0.0:
+	build/download-cosmocc.sh $@ 5.0.0 a452a98100902479a8f36eda9c2b5f99556784127799609b01bb4cffc345efe0
