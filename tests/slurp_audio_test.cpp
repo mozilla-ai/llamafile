@@ -2,6 +2,8 @@
 // vi: set et ft=cpp ts=4 sts=4 sw=4 fenc=utf-8 :vi
 
 #define MA_NO_DEVICE_IO
+#define MA_NO_FLAC
+#define MA_NO_MP3
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
@@ -34,7 +36,7 @@ static bool equal(const std::vector<float> &a, const std::vector<float> &b) {
     if (a.size() != b.size())
         return false;
     for (size_t i = 0; i < a.size(); ++i)
-        if (std::fabs(a[i] - b[i]) > 1e-6f)
+        if (!(std::fabs(a[i] - b[i]) <= 1e-6f))
             return false;
     return true;
 }

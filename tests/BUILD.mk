@@ -108,6 +108,7 @@ o/$(MODE)/tests/print_image_test: \
 # Test: slurp_audio_test (diarization downmix and channel preservation)
 # ==============================================================================
 
+o/$(MODE)/tests/slurp_audio_test.o: private CCFLAGS += -mgcc
 o/$(MODE)/tests/slurp_audio_test.o: tests/slurp_audio_test.cpp whisperfile/slurp.h whisper.cpp/examples/miniaudio.h
 	@mkdir -p $(@D)
 	$(COMPILE.cc) $(WHISPERFILE_INCLUDES) -o $@ $<
