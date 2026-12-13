@@ -1,0 +1,61 @@
+DESCRIPTION
+
+  Source files of Cosmopolitan Libc that carry a fix the pinned cosmocc
+  release does not have yet. Each one is compiled with that release's own
+  headers and linked ahead of the libc, so it takes the place of the
+  libc's copy of the same file.
+
+  Remove a file from here, and its object from LLAMAFILE_LIBCFIX_OBJS
+  (llamafile/BUILD.mk), once the cosmocc pinned in build/config.mk
+  contains the fix. When that release is changed for another reason,
+  take the files again from its tag and reapply the modifications below.
+
+LICENSE
+
+  ISC
+
+ORIGIN
+
+  https://github.com/jart/cosmopolitan
+  tag 5.0.0 (a520dc7b7eab)
+
+FILES
+
+  posix_spawn.c   libc/proc/posix_spawn.c
+  poll-nt.c       libc/calls/poll-nt.c
+
+LOCAL MODIFICATIONS
+
+  - posix_spawn.c: POSIX_SPAWN_USEVFORK selects vfork() wherever the
+    libc's own vfork() does (__has_vfork(): Linux, FreeBSD and NetBSD,
+    outside QEMU and WSL 1). In 5.0.0 the flag works on Windows only:
+    elsewhere it waits for a variable that is set on the fork() path when
+    the child's write to the parent's stack is seen, which fork() never
+    shows. The child is then always made by fork(), whose cost grows with
+    the private memory of the caller (0.4 s with 16 GiB on Linux x86-64,
+    against 0.2 ms with vfork()).
+
+      -static atomic_bool has_vfork;  // i.e. not qemu/wsl/xnu/openbsd
+      ...
+      -    use_vfork = atomic_load_explicit(&has_vfork, memory_order_acquire);
+      +    use_vfork = __has_vfork();
+      ...
+      -      if (can_clobber == 9876)
+      -        atomic_store_explicit(&has_vfork, true, memory_order_release);
+
+  - poll-nt.c (Windows): a wait that includes a pipe is cut into slices
+    of 10 ms. Data arriving on a pipe does not wake the wait, so poll()
+    notices it when the slice ends and it looks again. The slice is
+    POLL_INTERVAL_MS, 10 ms in cosmocc 4.0.2 and 200 ms in 5.0.0, where a
+    command's first output is seen 108 ms after it was started with a
+    100 ms poll() timeout, against 15 ms. Waits without a pipe keep the
+    200 ms slice.
+
+      +#define POLL_PIPE_INTERVAL_MS 10
+      ...
+      +        peeked = true;
+               if (PeekNamedPipe(filehands[i], 0, 0, 0, &avail, 0)) {
+      ...
+           waitfor = sys_poll_nt_waitms(deadline);
+      +    if (peeked)
+      +      waitfor = MIN(waitfor, POLL_PIPE_INTERVAL_MS);

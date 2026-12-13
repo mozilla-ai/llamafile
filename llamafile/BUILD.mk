@@ -390,6 +390,13 @@ o/$(MODE)/llamafile/server.cpp.o: llama.cpp/tools/server/server.cpp
 LLAMAFILE_EXIT_OBJS := o/$(MODE)/llamafile/exit_status.o
 LLAMAFILE_EXIT_LDFLAGS := -Wl,--wrap=_Exit
 
+# Fixed copies of libc files, see third_party/cosmopolitan/README.llamafile:
+# a posix_spawn() that uses vfork() when asked to, and a poll() that sees
+# input on a pipe within 10 ms on Windows.
+LLAMAFILE_LIBCFIX_OBJS := \
+	o/$(MODE)/third_party/cosmopolitan/posix_spawn.o \
+	o/$(MODE)/third_party/cosmopolitan/poll-nt.o
+
 # Host thread pointer for native modules on Linux x86-64, see
 # llamafile/host_tls.c. The registers are those of Cosmopolitan's
 # libc/sysv/tlsasm.S.
@@ -401,7 +408,7 @@ LLAMAFILE_HOSTTLS_LDFLAGS := \
 	$(foreach r,$(LLAMAFILE_HOSTTLS_REGS),-Wl,--wrap=__get_tls_$(r) -Wl,--wrap=__add_tls_$(r))
 
 # For every executable that loads a native module
-LLAMAFILE_LIBC_OBJS := $(LLAMAFILE_HOSTTLS_OBJS)
+LLAMAFILE_LIBC_OBJS := $(LLAMAFILE_HOSTTLS_OBJS) $(LLAMAFILE_LIBCFIX_OBJS)
 LLAMAFILE_LIBC_LDFLAGS := $(LLAMAFILE_HOSTTLS_LDFLAGS)
 
 # ==============================================================================
