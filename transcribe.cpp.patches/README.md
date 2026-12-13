@@ -155,11 +155,14 @@ GPU backends are native shared libraries, while the host is built with
 cosmocc, so every function pointer in the backend interface structs and
 every implementation stored in one carries `GGML_CALL`
 (`__ms_abi__` on x86-64 when `GGML_MULTIPLATFORM` is set, a no-op on
-aarch64). As of transcribe.cpp v0.6.0, the patched `ggml-backend.cpp`,
-`ggml-cpu.h` and `ggml-cpu/repack.cpp` are byte-identical to llama.cpp
-v1.1.1's patched copies, and `ggml-backend-impl.h` differs only by
-transcribe.cpp's inline UUID helper, so the llama.cpp patch for the same
-file is the reference when one of these stops applying.
+aarch64). As of transcribe.cpp v0.6.0, the patched `ggml-backend.cpp`
+and `ggml-cpu.h` are byte-identical to llama.cpp v1.1.1's patched
+copies, and `ggml-backend-impl.h` differs only by transcribe.cpp's
+inline UUID helper, so the llama.cpp patch for the same file is the
+reference when one of these stops applying. `ggml-cpu/repack.cpp` gets
+the same `GGML_CALL` hunks but not llama.cpp's `GGML_CPU_GENERIC` guard
+on the ARM Q4_0/Q8_0 repack: transcribe.cpp loads its weights into the
+default CPU buffer type and never requests the repack one.
 
 | Patch | Description |
 |-------|-------------|
