@@ -121,9 +121,10 @@ o/$(MODE)/whisperfile/whisperfile: \
 		o/$(MODE)/whisper.cpp/examples/cli/cli.whisperfile.cpp.o \
 		o/$(MODE)/whisper.cpp/whisper.cpp.a \
 		$(WHISPERFILE_LLAMAFILE_OBJS) \
-		$(LLAMAFILE_EXIT_OBJS)
+		$(LLAMAFILE_EXIT_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 # ==============================================================================
 # Executable - stream (real-time microphone transcription)
@@ -132,9 +133,10 @@ o/$(MODE)/whisperfile/whisperfile: \
 o/$(MODE)/whisperfile/stream: \
 		$(WHISPERFILE_STREAM_OBJS) \
 		o/$(MODE)/whisper.cpp/whisper.cpp.a \
-		$(WHISPERFILE_LLAMAFILE_OBJS)
+		$(WHISPERFILE_LLAMAFILE_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 # ==============================================================================
 # Executable - mic2txt (record then transcribe)
@@ -143,9 +145,10 @@ o/$(MODE)/whisperfile/stream: \
 o/$(MODE)/whisperfile/mic2txt: \
 		$(WHISPERFILE_MIC2TXT_OBJS) \
 		o/$(MODE)/whisper.cpp/whisper.cpp.a \
-		$(WHISPERFILE_LLAMAFILE_OBJS)
+		$(WHISPERFILE_LLAMAFILE_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 # ==============================================================================
 # Executable - mic2raw (debug token output)
@@ -154,9 +157,10 @@ o/$(MODE)/whisperfile/mic2txt: \
 o/$(MODE)/whisperfile/mic2raw: \
 		$(WHISPERFILE_MIC2RAW_OBJS) \
 		o/$(MODE)/whisper.cpp/whisper.cpp.a \
-		$(WHISPERFILE_LLAMAFILE_OBJS)
+		$(WHISPERFILE_LLAMAFILE_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 # ==============================================================================
 # Executable - whisper-server (HTTP API server)
@@ -166,9 +170,10 @@ o/$(MODE)/whisperfile/whisper-server: \
 		$(WHISPERFILE_SERVER_OBJS) \
 		o/$(MODE)/whisper.cpp/examples/server/server.whisperfile.cpp.o \
 		o/$(MODE)/whisper.cpp/whisper.cpp.a \
-		$(WHISPERFILE_LLAMAFILE_OBJS)
+		$(WHISPERFILE_LLAMAFILE_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 # ==============================================================================
 # Main target

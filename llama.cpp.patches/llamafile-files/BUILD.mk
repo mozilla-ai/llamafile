@@ -771,40 +771,44 @@ o/$(MODE)/llama.cpp/quantize/quantize: \
 	$(HTTPLIB_OBJS) \
 	$(TOOL_LLAMAFILE_OBJS) \
 	$$(TINYBLAS_CPU_OBJS) \
+	$$(LLAMAFILE_LIBC_OBJS) \
 	o/$(MODE)/llama.cpp/llama.cpp.a \
 	o/$(MODE)/third_party/mbedtls/mbedtls.a
 	@mkdir -p $(dir $@)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 o/$(MODE)/llama.cpp/imatrix/imatrix: \
 	$(TOOL_IMATRIX_OBJS) \
 	$(HTTPLIB_OBJS) \
 	$(TOOL_LLAMAFILE_OBJS) \
 	$$(TINYBLAS_CPU_OBJS) \
+	$$(LLAMAFILE_LIBC_OBJS) \
 	o/$(MODE)/llama.cpp/llama.cpp.a \
 	o/$(MODE)/third_party/mbedtls/mbedtls.a
 	@mkdir -p $(dir $@)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 o/$(MODE)/llama.cpp/perplexity/perplexity: \
 	$(TOOL_PERPLEXITY_OBJS) \
 	$(HTTPLIB_OBJS) \
 	$(TOOL_LLAMAFILE_OBJS) \
 	$$(TINYBLAS_CPU_OBJS) \
+	$$(LLAMAFILE_LIBC_OBJS) \
 	o/$(MODE)/llama.cpp/llama.cpp.a \
 	o/$(MODE)/third_party/mbedtls/mbedtls.a
 	@mkdir -p $(dir $@)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 o/$(MODE)/llama.cpp/llama-bench/llama-bench: \
 	$(TOOL_BENCH_OBJS) \
 	$(HTTPLIB_OBJS) \
 	$(TOOL_LLAMAFILE_OBJS) \
 	$$(TINYBLAS_CPU_OBJS) \
+	$$(LLAMAFILE_LIBC_OBJS) \
 	o/$(MODE)/llama.cpp/llama.cpp.a \
 	o/$(MODE)/third_party/mbedtls/mbedtls.a
 	@mkdir -p $(dir $@)
-	$(LINK.o) $^ $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -o $@
 
 o/$(MODE)/llama.cpp/server/llama-server: \
 	$(TOOL_SERVER_OBJS) \
@@ -813,10 +817,11 @@ o/$(MODE)/llama.cpp/server/llama-server: \
 	$(HTTPLIB_OBJS) \
 	$(TOOL_LLAMAFILE_OBJS) \
 	$$(TINYBLAS_CPU_OBJS) \
+	$$(LLAMAFILE_LIBC_OBJS) \
 	o/$(MODE)/llama.cpp/llama.cpp.a \
 	o/$(MODE)/third_party/mbedtls/mbedtls.a
 	@mkdir -p $(dir $@)
-	$(LINK.o) $(TOOL_SERVER_OBJS) $(UI_GEN_OBJ) $(MTMD_OBJS) $(HTTPLIB_OBJS) $(TOOL_LLAMAFILE_OBJS) $(TINYBLAS_CPU_OBJS) o/$(MODE)/llama.cpp/llama.cpp.a o/$(MODE)/third_party/mbedtls/mbedtls.a $(LOADLIBES) $(LDLIBS) -o $@
+	$(LINK.o) $(LLAMAFILE_LIBC_LDFLAGS) $(TOOL_SERVER_OBJS) $(UI_GEN_OBJ) $(MTMD_OBJS) $(HTTPLIB_OBJS) $(TOOL_LLAMAFILE_OBJS) $(TINYBLAS_CPU_OBJS) $(LLAMAFILE_LIBC_OBJS) o/$(MODE)/llama.cpp/llama.cpp.a o/$(MODE)/third_party/mbedtls/mbedtls.a $(LOADLIBES) $(LDLIBS) -o $@
 
 # ==============================================================================
 # Dependencies

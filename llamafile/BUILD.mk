@@ -379,13 +379,30 @@ o/$(MODE)/llamafile/server.cpp.o: llama.cpp/tools/server/server.cpp
 	$(CXX) $(CXXFLAGS) $(LLAMAFILE_CPPFLAGS) $(LLAMAFILE_SERVER_INCS) -DLLAMA_BUILD_WEBUI -c -o $@ $<
 
 # ==============================================================================
-# Plain exit codes on Windows (#1084)
+# Adaptations to Cosmopolitan, applied at link time
 # ==============================================================================
-# See llamafile/exit_status.c. An executable takes both or neither: the object
-# without the flag leaves __real__Exit undefined, and the flag without the
-# object leaves __wrap__Exit undefined.
+# Each object below takes over libc entry points through the linker's --wrap.
+# An executable takes an object and its flags together or neither: the object
+# without the flags leaves its __real_ symbols undefined, and the flags without
+# the object leave the __wrap_ ones undefined.
+
+# Plain exit codes on Windows (#1084), see llamafile/exit_status.c
 LLAMAFILE_EXIT_OBJS := o/$(MODE)/llamafile/exit_status.o
 LLAMAFILE_EXIT_LDFLAGS := -Wl,--wrap=_Exit
+
+# Host thread pointer for native modules on Linux x86-64, see
+# llamafile/host_tls.c. The registers are those of Cosmopolitan's
+# libc/sysv/tlsasm.S.
+LLAMAFILE_HOSTTLS_REGS := rax rbx rcx rdx rdi rsi rbp r8 r9 r10 r11 r12 r13 r14 r15
+LLAMAFILE_HOSTTLS_OBJS := o/$(MODE)/llamafile/host_tls.o
+LLAMAFILE_HOSTTLS_LDFLAGS := \
+	-Wl,--wrap=__set_tls \
+	-Wl,--wrap=vfork \
+	$(foreach r,$(LLAMAFILE_HOSTTLS_REGS),-Wl,--wrap=__get_tls_$(r) -Wl,--wrap=__add_tls_$(r))
+
+# For every executable that loads a native module
+LLAMAFILE_LIBC_OBJS := $(LLAMAFILE_HOSTTLS_OBJS)
+LLAMAFILE_LIBC_LDFLAGS := $(LLAMAFILE_HOSTTLS_LDFLAGS)
 
 # ==============================================================================
 # Main executable
@@ -401,9 +418,10 @@ o/$(MODE)/llamafile/llamafile: \
 		o/$(MODE)/llamafile/server.cpp.o \
 		$(LLAMAFILE_OBJS) \
 		$(LLAMAFILE_EXIT_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS) \
 		$(LLAMAFILE_DEPS)
 	@mkdir -p $(@D)
-	$(CXX) $(LDFLAGS) $(LLAMAFILE_EXIT_LDFLAGS) -o $@ $(filter %.o %.a,$^) $(LDLIBS)
+	$(CXX) $(LDFLAGS) $(LLAMAFILE_EXIT_LDFLAGS) $(LLAMAFILE_LIBC_LDFLAGS) -o $@ $(filter %.o %.a,$^) $(LDLIBS)
 
 # ==============================================================================
 # Pattern rules for llamafile sources

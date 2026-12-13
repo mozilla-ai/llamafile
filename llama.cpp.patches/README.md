@@ -229,21 +229,28 @@ b10441 moved `llama_decode()` off the main thread: `update_slots()` now hands
 each batch to `queue_tasks.yield_to_queue()`, which runs it on a worker thread
 created in `start_loop()`. Under Cosmopolitan that is fatal for every GPU
 backend, because they are host ELFs loaded with `cosmo_dlopen()` and their libc
-reaches thread-local state through `%fs`:
+reaches thread-local state through `%fs`, the register Cosmopolitan uses for
+its own thread block on Linux x86-64. Measured on an L40S with cosmocc 5.0.0
+(CUDA server under gdb, after one decode):
 
 | thread | `fs_base` | `gs_base` | `*(fs+0x10)` (glibc TCB `self`) |
 |--------|-----------|-----------|-------------------------------|
-| main (created by the host) | `0x7ffff7e54740` | `0x7ffff7ff8000` | valid, points to itself |
-| cosmo-spawned worker | `0x7fffe83ca880` | *same as fs* | `0` |
+| main (loaded the module) | `0x7ffff7d08740` | `0` | valid, points to itself |
+| cosmo-spawned worker (each has its own block) | `0x7ffff7615c00` | `0` | `0` |
+| started by the driver (`cuda-EvtHandlr`) | `0x7fffdc6e66c0` | `0` | valid, points to itself |
 
-Cosmo gives its own threads cosmo TLS in **both** `%fs` and `%gs`; there is no
-glibc TCB. `cosmo_dlopen`'s `foreign_tramp` does swap in a host TLS block
-(`__foreign`, set up once via `cosmo_once`), but only for pointers obtained
-through `cosmo_dlsym` — ggml's `ggml_backend_i` vtable holds raw DSO pointers
-that ggml core calls directly. So the first CUDA decode on the worker lands in
-host `pthread_getspecific`, which reads `%fs:0x10` as the TCB self-pointer, gets
-`0`, and segfaults at `0x328` (verified on an L40S: deterministic, any model
-size, `dmesg` shows `segfault at 328 ... in libc.so.6`).
+Only the main thread can call into a module. `llamafile/host_tls.c` leaves the
+host's thread pointer in `%fs` there and serves Cosmopolitan's own lookups from
+a saved pointer. A thread that Cosmopolitan creates has Cosmopolitan's block in
+`%fs` and no glibc TCB, and nothing switches the register on the way into a
+module: ggml core calls the raw DSO pointers held in the `ggml_backend_i`
+vtable. A CUDA decode on the worker lands in host `pthread_getspecific`, which
+reads `%fs:0x10` as the TCB self-pointer and gets `0`. With cosmocc 4.0.2,
+where a worker's `%fs` held the same kind of block, that was a deterministic
+segfault at `0x328` for any model size (`dmesg`: `segfault at 328 ... in
+libc.so.6`). The driver's own threads run our code only when the kernel picks
+one for a signal sent to the process; `host_tls.c` lends them the main thread's
+block for that.
 
 The patch therefore runs the work inline on the calling thread whenever
 `llamafile_has_gpu()` — restoring exactly where decode ran before b10441.

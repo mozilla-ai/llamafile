@@ -229,9 +229,56 @@ o/$(MODE)/tests/backend_ops_test: \
 		o/$(MODE)/llamafile/zip.o \
 		o/$(MODE)/llamafile/check_cpu.o \
 		$(GGML_OBJS) \
-		$(TINYBLAS_CPU_OBJS)
+		$(TINYBLAS_CPU_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS)
 	@mkdir -p $(@D)
-	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+	$(CXX) $(LDFLAGS) $(LLAMAFILE_LIBC_LDFLAGS) -o $@ $^ $(LDLIBS)
+
+# ==============================================================================
+# Test: host_module_test (native modules under Cosmopolitan)
+# ==============================================================================
+#
+# Loads the host's C library with cosmo_dlopen(), as GPU modules are loaded,
+# and checks the host's calls, Cosmopolitan's own state afterwards and
+# llamafile_read() into host-allocated memory. Needs no GPU; skips where no
+# host library can be loaded. Links like backend_ops_test, plus the link-time
+# adaptations every product executable takes.
+
+HOST_MODULE_TEST_DEPS := \
+	o/$(MODE)/llamafile/llamafile.o \
+	o/$(MODE)/llamafile/gpu.a \
+	o/$(MODE)/llamafile/zip.o \
+	o/$(MODE)/llamafile/check_cpu.o \
+	$(GGML_OBJS) \
+	$(TINYBLAS_CPU_OBJS) \
+	$(LLAMAFILE_LIBC_OBJS)
+
+# host_module_test.o is built by the generic %.o: %.c rule
+
+o/$(MODE)/tests/host_module_test: \
+		o/$(MODE)/tests/host_module_test.o \
+		$(HOST_MODULE_TEST_DEPS)
+	@mkdir -p $(@D)
+	$(CXX) $(LDFLAGS) $(LLAMAFILE_LIBC_LDFLAGS) -o $@ $^ $(LDLIBS)
+
+# ==============================================================================
+# Check: link-time adaptations took hold (see tests/libc_wrap_check.sh)
+# ==============================================================================
+
+LIBC_WRAP_CHECK_BINS := \
+	o/$(MODE)/llamafile/llamafile \
+	o/$(MODE)/agentfile/agentfile \
+	o/$(MODE)/whisperfile/whisperfile \
+	o/$(MODE)/diffusionfile/diffusionfile \
+	o/$(MODE)/transcribefile/transcribefile
+
+o/$(MODE)/tests/libc_wrap_check.runs: \
+		$(LIBC_WRAP_CHECK_BINS) \
+		tests/libc_wrap_check.sh
+	@mkdir -p $(@D)
+	bash tests/libc_wrap_check.sh $(COSMOCC)/bin/x86_64-linux-cosmo-objdump \
+		$(LIBC_WRAP_CHECK_BINS:%=%.com.dbg)
+	@touch $@
 
 # ==============================================================================
 # Smoke test: transcribefile APE
@@ -260,6 +307,8 @@ o/$(MODE)/tests: \
 	o/$(MODE)/tests/extract_data_uris_test.runs \
 	o/$(MODE)/tests/fa_helpers_test.runs \
 	o/$(MODE)/tests/gpu_backend_test.runs \
+	o/$(MODE)/tests/host_module_test.runs \
+	o/$(MODE)/tests/libc_wrap_check.runs \
 	o/$(MODE)/tests/path_args_test.runs \
 	o/$(MODE)/tests/print_image_test.runs \
 	o/$(MODE)/tests/sandbox_test.runs \

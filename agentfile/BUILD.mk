@@ -127,9 +127,10 @@ o/$(MODE)/agentfile/agentfile: \
 		$(LLAMAFILE_METAL_SOURCES) \
 		$(TINYBLAS_CPU_OBJS) \
 		$(HTTPLIB_OBJS) \
-		$(LLAMAFILE_EXIT_OBJS)
+		$(LLAMAFILE_EXIT_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $(AGENTFILE_OBJS) $(LLAMAFILE_EXIT_OBJS) o/$(MODE)/agent.cpp/agent.cpp.a $(AGENTFILE_SERVER_OBJS) $(TOOL_LLAMAFILE_OBJS) $(LLAMAFILE_METAL_SOURCES) $(TINYBLAS_CPU_OBJS) $(HTTPLIB_OBJS) o/$(MODE)/llama.cpp/llama.cpp.a o/$(MODE)/third_party/mbedtls/mbedtls.a $(LOADLIBES) $(LDLIBS) -fopenmp -lpthread -o $@
+	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $(LLAMAFILE_LIBC_LDFLAGS) $(AGENTFILE_OBJS) $(LLAMAFILE_EXIT_OBJS) $(LLAMAFILE_LIBC_OBJS) o/$(MODE)/agent.cpp/agent.cpp.a $(AGENTFILE_SERVER_OBJS) $(TOOL_LLAMAFILE_OBJS) $(LLAMAFILE_METAL_SOURCES) $(TINYBLAS_CPU_OBJS) $(HTTPLIB_OBJS) o/$(MODE)/llama.cpp/llama.cpp.a o/$(MODE)/third_party/mbedtls/mbedtls.a $(LOADLIBES) $(LDLIBS) -fopenmp -lpthread -o $@
 
 # ==============================================================================
 # Main target

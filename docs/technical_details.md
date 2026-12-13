@@ -72,10 +72,14 @@ then runs the helper program which longjmp()'s back into Cosmopolitan.
 The executable program is now in a weird hybrid state where two separate
 C libraries exist which have different ABIs. For example, thread local
 storage works differently on each operating system, and programs will
-crash if the TLS register doesn't point to the appropriate memory. The
-way Cosmopolitan Libc solves that on AMD is by using SSE to recompile
-the executable at runtime to change `%fs` register accesses into `%gs`
-which takes a millisecond. On ARM, Cosmo uses the `x28` register for TLS
+crash if the TLS register doesn't point to the appropriate memory. On
+AMD, code built by cosmocc reaches its thread-local storage through
+small routines that read the register the running system uses (`%fs` on
+Linux and the BSDs, `%gs` on MacOS and Windows). On Linux the GPU
+module's C library needs `%fs` as well, so llamafile leaves that
+register to the module on the thread that loaded it and has those
+routines answer from a saved pointer there (see `llamafile/host_tls.c`).
+On ARM, Cosmo uses the `x28` register for TLS
 which can be made safe by passing the `-ffixed-x28` flag when compiling
 GPU modules. Lastly, llamafile uses the `__ms_abi__` attribute so that
 function pointers passed between the application and GPU modules conform

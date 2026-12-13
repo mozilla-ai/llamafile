@@ -100,9 +100,10 @@ o/$(MODE)/diffusionfile/diffusionfile: \
 		$(DIFFUSIONFILE_LLAMAFILE_OBJS) \
 		$(GGML_OBJS) \
 		$(TINYBLAS_CPU_OBJS) \
-		$(LLAMAFILE_EXIT_OBJS)
+		$(LLAMAFILE_EXIT_OBJS) \
+		$(LLAMAFILE_LIBC_OBJS)
 	@mkdir -p $(@D)
-	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -lm -o $@
+	$(LINK.o) $(LLAMAFILE_EXIT_LDFLAGS) $(LLAMAFILE_LIBC_LDFLAGS) $^ $(LOADLIBES) $(LDLIBS) -lm -o $@
 
 # ==============================================================================
 # Main target
