@@ -89,7 +89,11 @@ if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
     echo "  SKIP metal: requires macOS on Apple Silicon" >&2
     exit 0
 fi
-if ! "$APE" --list-devices 2>/dev/null | grep -q 'kind=metal'; then
+# The list is captured first: with pipefail, `grep -q` on a pipe closes
+# it at the first match and the listing dies of SIGPIPE before it has
+# printed the devices that follow the metal one.
+devices=$("$APE" --list-devices 2>/dev/null || true)
+if ! echo "$devices" | grep -q 'kind=metal'; then
     echo "  SKIP metal: no metal device registered" \
          "(Xcode command-line tools missing?)" >&2
     exit 0
