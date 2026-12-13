@@ -344,8 +344,9 @@ to surface during your testing:
   `server_tool`, so an `invoke()` signature change fails there first.
 - **Cosmopolitan libc gaps**: a libm function cosmocc declares but does not
   define links fine in `llamafile` (if its object is never pulled) and fails in
-  another tool (v1.1.1: `llround` in `llama-quant.cpp`, so `llama-quantize`).
-  Build *all* targets, not just `o//llamafile/llamafile`.
+  another tool (v1.1.1: `llround` in `llama-quant.cpp`, so `llama-quantize`;
+  cosmocc 5.0.0 defines it). Build *all* targets, not just
+  `o//llamafile/llamafile`.
 - **Cosmopolitan thread stacks are 80 KiB**: `std::thread`, `std::async` and a
   default pthread get 81,920 bytes (glibc gives 8 MiB, macOS 512 KiB), so an
   overflow upstream never sees can crash llamafile. Suspect it when upstream

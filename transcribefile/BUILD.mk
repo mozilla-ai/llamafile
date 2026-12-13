@@ -31,16 +31,10 @@ TRANSCRIBEFILE_SRCS_CPP := \
 	transcribe.cpp/examples/cli/vad.cpp \
 	transcribe.cpp/examples/common/wav.cpp
 
-# Our own code (cosmocc libc compatibility shims, etc.).
-TRANSCRIBEFILE_SRCS_C := \
-	transcribefile/cosmo_compat.c
-
 TRANSCRIBEFILE_CPP_OBJS := $(TRANSCRIBEFILE_SRCS_CPP:%.cpp=o/$(MODE)/%.cpp.o)
-TRANSCRIBEFILE_C_OBJS   := $(TRANSCRIBEFILE_SRCS_C:%.c=o/$(MODE)/%.c.o)
 
 TRANSCRIBEFILE_OBJS := \
-	$(TRANSCRIBEFILE_CPP_OBJS) \
-	$(TRANSCRIBEFILE_C_OBJS)
+	$(TRANSCRIBEFILE_CPP_OBJS)
 
 TRANSCRIBEFILE_INCLUDES := \
 	-iquote transcribe.cpp/include \
@@ -62,10 +56,6 @@ TRANSCRIBEFILE_CPPFLAGS := \
 $(TRANSCRIBEFILE_CPP_OBJS): o/$(MODE)/%.cpp.o: %.cpp transcribefile/BUILD.mk $(COSMOCC)
 	@mkdir -p $(@D)
 	$(COMPILE.cc) $(TRANSCRIBEFILE_INCLUDES) $(TRANSCRIBEFILE_CPPFLAGS) -o $@ $<
-
-$(TRANSCRIBEFILE_C_OBJS): o/$(MODE)/%.c.o: %.c transcribefile/BUILD.mk $(COSMOCC)
-	@mkdir -p $(@D)
-	$(COMPILE.c) -o $@ $<
 
 # ==============================================================================
 # Dependencies - llamafile objects for GPU support

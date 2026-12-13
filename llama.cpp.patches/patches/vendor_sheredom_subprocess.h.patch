@@ -1,40 +1,10 @@
 diff --git a/vendor/sheredom/subprocess.h b/vendor/sheredom/subprocess.h
 --- a/llama.cpp/vendor/sheredom/subprocess.h
 +++ b/llama.cpp/vendor/sheredom/subprocess.h
-@@ -620,6 +620,25 @@ int subprocess_error_from_windows_error(unsigned long error) {
- #else
- subprocess_weak int subprocess_error_from_errno(int error);
- int subprocess_error_from_errno(int error) {
-+#if defined(__COSMOPOLITAN__)
-+  /* Cosmopolitan builds one binary for every host OS, so the E* values are
-+     runtime symbols rather than compile-time constants and cannot be used as
-+     case labels ("case value is not a constant expression"). Same mapping,
-+     expressed as comparisons. */
-+  if (error == ENOENT || error == ENOTDIR) {
-+    return subprocess_error_not_found;
-+  }
-+  if (error == EACCES || error == EPERM) {
-+    return subprocess_error_permission_denied;
-+  }
-+  if (error == EMFILE || error == ENFILE || error == ENOMEM) {
-+    return subprocess_error_no_memory;
-+  }
-+  if (error == ENOSYS) {
-+    return subprocess_error_not_supported;
-+  }
-+  return subprocess_error_unknown;
-+#else
-   switch (error) {
-   case ENOENT:
-   case ENOTDIR:
-@@ -636,6 +655,22 @@ int subprocess_error_from_errno(int error) {
-   default:
-     return subprocess_error_unknown;
-   }
-+#endif
-+}
-+#endif
-+
+@@ -639,6 +639,21 @@ int subprocess_error_from_errno(int error) {
+ }
+ #endif
+ 
 +#if defined(__COSMOPOLITAN__)
 +#include <libc/dce.h> /* IsWindows(); <cosmo.h> would bring in its defer() macro */
 +/* On Windows, Cosmopolitan's waitpid() reports the child's NT exit code as the
@@ -47,10 +17,13 @@ diff --git a/vendor/sheredom/subprocess.h b/vendor/sheredom/subprocess.h
 +    return (status & 0xff) ? status : (status >> 8);
 +  }
 +  return WIFEXITED(status) ? WEXITSTATUS(status) : EXIT_FAILURE;
- }
- #endif
- 
-@@ -1943,11 +1978,15 @@ int subprocess_join(struct subprocess_s *const process,
++}
++#endif
++
+ #if defined(__clang__)
+ #if __has_warning("-Wunsafe-buffer-usage")
+ #pragma clang diagnostic push
+@@ -1943,11 +1958,15 @@ int subprocess_join(struct subprocess_s *const process,
  
      process->child = 0;
  
@@ -66,7 +39,7 @@ diff --git a/vendor/sheredom/subprocess.h b/vendor/sheredom/subprocess.h
  
      process->alive = 0;
    }
-@@ -2157,11 +2196,15 @@ int subprocess_alive(struct subprocess_s *const process) {
+@@ -2157,11 +2176,15 @@ int subprocess_alive(struct subprocess_s *const process) {
  
      // If the process was successfully waited on we need to cleanup now.
      if (!is_alive) {
