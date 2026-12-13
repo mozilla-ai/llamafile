@@ -28,7 +28,7 @@ curl -L -o models/whisper-tiny.en-q5_1.bin https://huggingface.co/ggerganov/whis
 Now build the whisperfile software from source. 
 
 ```bash
-.cosmocc/4.0.2/bin/make -j8 o//whisperfile
+.cosmocc/5.0.0/bin/make -j8 o//whisperfile
 ```
 
 ## (3) Run Program
@@ -89,6 +89,6 @@ o//whisperfile/whisperfile -m models/whisper-large-v3.bin -f raven_poe_64kb.mp3 
 If you like whisperfile, you can also install it as a systemwide command by the llamafile project.
 
 ```bash
-.cosmocc/4.0.2/bin/make -j8
+.cosmocc/5.0.0/bin/make -j8
 sudo make install
 ```

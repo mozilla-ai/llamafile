@@ -10,12 +10,12 @@ Llamafile uses Cosmopolitan C/C++ compiler (cosmocc) to create Actually Portable
 is downloaded automatically when `make setup` is called but can be fetched manually too with:
 
 ```sh
-build/download-cosmocc.sh .cosmocc/4.0.2 4.0.2 85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
+build/download-cosmocc.sh .cosmocc/5.0.0 5.0.0 a452a98100902479a8f36eda9c2b5f99556784127799609b01bb4cffc345efe0
 ```
 
 Arguments:
-1. Destination directory (`.cosmocc/4.0.2`)
-2. Version (`4.0.2`)
+1. Destination directory (`.cosmocc/5.0.0`)
+2. Version (`5.0.0`)
 3. SHA256 checksum for verification
 
 ### Git Submodules
@@ -48,20 +48,20 @@ This command:
 ### Full Build
 
 ```sh
-.cosmocc/4.0.2/bin/make -j $(nproc)  # or: llamafile:build
+.cosmocc/5.0.0/bin/make -j $(nproc)  # or: llamafile:build
 ```
 
 The `-j $(nproc)` flag enables parallel compilation (adjust based on CPU cores).
 Adapt `nproc` to the OS where you are building, (e.g. `sysctl -n hw.physicalcpu` on mac)
 
-**Critical:** Always use `.cosmocc/4.0.2/bin/make`, not system make. The cosmocc toolchain includes its own make with Cosmopolitan-specific behavior. The only exceptions are `make setup` and `make reset-repo`, which use bare `make` — `setup` bootstraps cosmocc on a fresh clone, and both are exempt from the version check.
+**Critical:** Always use `.cosmocc/5.0.0/bin/make`, not system make. The cosmocc toolchain includes its own make with Cosmopolitan-specific behavior. The only exceptions are `make setup` and `make reset-repo`, which use bare `make` — `setup` bootstraps cosmocc on a fresh clone, and both are exempt from the version check.
 
 ### Clean Build
 
 Remove build outputs:
 
 ```sh
-.cosmocc/4.0.2/bin/make clean  # or: llamafile:clean
+.cosmocc/5.0.0/bin/make clean  # or: llamafile:clean
 ```
 
 This removes the `o/` directory containing all compiled objects and binaries.
@@ -69,7 +69,7 @@ This removes the `o/` directory containing all compiled objects and binaries.
 ### Install compiled binaries
 
 ```sh
-sudo .cosmocc/4.0.2/bin/make install PREFIX=/usr/local
+sudo .cosmocc/5.0.0/bin/make install PREFIX=/usr/local
 ```
 
 Installs binaries and man pages.
@@ -258,7 +258,7 @@ Ensure using the cosmocc make:
 make -j $(nproc)
 
 # Correct
-.cosmocc/4.0.2/bin/make -j $(nproc)
+.cosmocc/5.0.0/bin/make -j $(nproc)
 
 # Or use the command directly:
 # llamafile:build
@@ -277,8 +277,8 @@ make setup
 After significant changes, clean and rebuild:
 
 ```sh
-.cosmocc/4.0.2/bin/make clean          # or: llamafile:clean
-.cosmocc/4.0.2/bin/make -j $(nproc)   # or: llamafile:build
+.cosmocc/5.0.0/bin/make clean          # or: llamafile:clean
+.cosmocc/5.0.0/bin/make -j $(nproc)   # or: llamafile:build
 ```
 
 ### Toolchain Checksum Mismatch

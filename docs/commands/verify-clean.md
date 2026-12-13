@@ -25,10 +25,10 @@ it through the `$MAKE` (`.cosmocc/.../make`) form below rather than raw
 
 ```bash
 # ensure the toolchain is available
-if [ ! -d .cosmocc/4.0.2 ]; then
-  build/download-cosmocc.sh .cosmocc/4.0.2 4.0.2 85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
+if [ ! -d .cosmocc/5.0.0 ]; then
+  build/download-cosmocc.sh .cosmocc/5.0.0 5.0.0 a452a98100902479a8f36eda9c2b5f99556784127799609b01bb4cffc345efe0
 fi
-MAKE=.cosmocc/4.0.2/bin/make
+MAKE=.cosmocc/5.0.0/bin/make
 
 $MAKE reset-repo     # clean: drop all local changes, reset submodules
 $MAKE setup          # pull submodules + apply patches (+ fetch UI assets)

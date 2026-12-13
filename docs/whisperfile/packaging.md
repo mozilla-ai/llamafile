@@ -17,7 +17,7 @@ First, build the `zipalign` tool, which is used to embed files into the
 executable without breaking its ZIP structure:
 
 ```bash
-.cosmocc/4.0.2/bin/make -j8 o//third_party/zipalign
+.cosmocc/5.0.0/bin/make -j8 o//third_party/zipalign
 ```
 
 Next, either obtain a prebuilt `whisperfile` executable from the
@@ -25,7 +25,7 @@ Next, either obtain a prebuilt `whisperfile` executable from the
 or build one from source:
 
 ```bash
-.cosmocc/4.0.2/bin/make -j8 o//whisperfile
+.cosmocc/5.0.0/bin/make -j8 o//whisperfile
 
 # copy it with a more specific name
 cp o//whisperfile/whisperfile whisper-tiny

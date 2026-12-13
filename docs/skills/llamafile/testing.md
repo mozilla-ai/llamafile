@@ -141,7 +141,7 @@ Run `llamafile:check` to run all unit tests from the test suite.
 Tests are defined as `.runs` targets in BUILD.mk:
 
 ```sh
-.cosmocc/4.0.2/bin/make o/$(MODE)/llamafile/json_test.runs  # run a specific test target
+.cosmocc/5.0.0/bin/make o/$(MODE)/llamafile/json_test.runs  # run a specific test target
 ```
 
 Replace `$(MODE)` with the actual mode (e.g., `opt`, `dbg`).
@@ -263,7 +263,7 @@ the `tests/BUILD.mk` file, thus they need to be manually compiled and run.
 
 ```sh
 # Build a specific test
-.cosmocc/4.0.2/bin/make o//tests/extract_data_uris_test
+.cosmocc/5.0.0/bin/make o//tests/extract_data_uris_test
 
 # Run directly
 ./o/tests/extract_data_uris_test
@@ -274,7 +274,7 @@ the `tests/BUILD.mk` file, thus they need to be manually compiled and run.
 For debugging, use debug mode:
 
 ```sh
-.cosmocc/4.0.2/bin/make MODE=dbg o/dbg/llamafile/json_test
+.cosmocc/5.0.0/bin/make MODE=dbg o/dbg/llamafile/json_test
 ```
 
 Debug builds include:

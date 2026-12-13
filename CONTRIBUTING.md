@@ -58,15 +58,15 @@ git remote add upstream https://github.com/mozilla-ai/llamafile.git
 make setup
 
 # 5. Build with cosmocc's make
-.cosmocc/4.0.2/bin/make -j8
+.cosmocc/5.0.0/bin/make -j8
 
 # 6. Run the default test suite
-.cosmocc/4.0.2/bin/make check
+.cosmocc/5.0.0/bin/make check
 ```
 
 `make setup` initializes submodules, applies llamafile-specific patches, and downloads the `cosmocc` toolchain into `.cosmocc/`.
 
-For builds and tests, use `.cosmocc/4.0.2/bin/make`, not your system `make`.
+For builds and tests, use `.cosmocc/5.0.0/bin/make`, not your system `make`.
 
 ## Making Changes
 
@@ -124,8 +124,8 @@ After generating patches, verify them from a clean state:
 ```sh
 make reset-repo
 make setup
-.cosmocc/4.0.2/bin/make -j8
-.cosmocc/4.0.2/bin/make check
+.cosmocc/5.0.0/bin/make -j8
+.cosmocc/5.0.0/bin/make check
 ```
 
 For a more detailed walkthrough of the patch-based workflow, see [docs/skills/llamafile/development.md](docs/skills/llamafile/development.md#making-changes-to-a-submodule).

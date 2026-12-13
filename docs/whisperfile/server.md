@@ -9,7 +9,7 @@ FLAC, and OGG files are automatically converted to WAV format.
 Build and run the server with a model:
 
 ```bash
-.cosmocc/4.0.2/bin/make -j8 o//whisperfile
+.cosmocc/5.0.0/bin/make -j8 o//whisperfile
 o//whisperfile/whisper-server -m models/whisper-tiny.en-q5_1.bin
 ```
 

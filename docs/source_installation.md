@@ -22,8 +22,8 @@ C compiler for you, saving it under the `.cosmocc` directory.
 ### Building
 
 ```sh
-.cosmocc/4.0.2/bin/make -j8
-sudo .cosmocc/4.0.2/bin/make install PREFIX=/usr/local
+.cosmocc/5.0.0/bin/make -j8
+sudo .cosmocc/5.0.0/bin/make install PREFIX=/usr/local
 ```
 
 Build outputs will appear in the `./o` directory, e.g.:
@@ -34,7 +34,7 @@ Build outputs will appear in the `./o` directory, e.g.:
 
 > **NOTE**: Calling `make` should automatically run cosmocc's make when required.
 If that does not happen for any reason, you can still directly run the one provided
-by cosmocc: `.cosmocc/4.0.2/bin/make`.
+by cosmocc: `.cosmocc/5.0.0/bin/make`.
 
 ### Testing
 

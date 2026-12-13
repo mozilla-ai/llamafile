@@ -105,7 +105,7 @@ operations work while blocked ones fail, and check that `unveil()` confines
 reads to the unveiled directory (run on Linux):
 
 ```sh
-.cosmocc/4.0.2/bin/make o//tests/sandbox_test && o//tests/sandbox_test
+.cosmocc/5.0.0/bin/make o//tests/sandbox_test && o//tests/sandbox_test
 ```
 
 Integration tests verify the running server end-to-end — every thread of the
