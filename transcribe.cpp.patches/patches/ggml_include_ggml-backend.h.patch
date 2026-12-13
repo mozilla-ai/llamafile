@@ -18,7 +18,25 @@ diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
  #ifdef  __cplusplus
  extern "C" {
  #endif
-@@ -212,19 +222,19 @@ extern "C" {
+@@ -181,11 +191,15 @@ extern "C" {
+         //   for PCI devices, this should be the lower-case PCI bus id formatted as "domain:bus:device.function" (e.g. "0000:c1:00.0")
+         //   if the id is unknown, this should be NULL
+         const char * device_id;
++        // device capabilities
++        struct ggml_backend_dev_caps caps;
+         // device UUID (transcribe.cpp patch)
+         //   the 16 UUID bytes as lower-case "8-4-4-4-12" hex, or NULL if unknown; not guaranteed unique
++        // [llamafile] Kept last: GPU modules are built from llama.cpp's ggml,
++        // whose struct ends at caps, so their get_props() fills the members
++        // above and leaves this one NULL (ggml_backend_dev_get_props zeroes
++        // the struct first).
+         const char * device_uuid;
+-        // device capabilities
+-        struct ggml_backend_dev_caps caps;
+     };
+ 
+     GGML_API const char *                  ggml_backend_dev_name(ggml_backend_dev_t device);
+@@ -232,19 +246,19 @@ extern "C" {
      typedef bool   (*ggml_backend_comm_allreduce_tensor_t)(void * comm_ctx, struct ggml_tensor ** tensors);
  
      // Split buffer type for tensor parallelism (old)

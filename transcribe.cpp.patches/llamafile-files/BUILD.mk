@@ -126,6 +126,7 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/transcribe-diarize.cpp \
 	transcribe.cpp/src/transcribe-langid.cpp \
 	transcribe.cpp/src/transcribe-vad.cpp \
+	transcribe.cpp/src/transcribe-turn.cpp \
 	transcribe.cpp/src/transcribe-loader.cpp \
 	transcribe.cpp/src/transcribe-arch.cpp \
 	transcribe.cpp/src/transcribe-meta.cpp \
@@ -134,6 +135,7 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/transcribe-model.cpp \
 	transcribe.cpp/src/transcribe-tokenizer.cpp \
 	transcribe.cpp/src/transcribe-prompting.cpp \
+	transcribe.cpp/src/transcribe-phrase-boost.cpp \
 	transcribe.cpp/src/transcribe-unicode.cpp \
 	transcribe.cpp/src/transcribe-unicode-data.cpp \
 	transcribe.cpp/src/transcribe-debug.cpp \
@@ -161,6 +163,14 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/arch/cohere/weights.cpp \
 	transcribe.cpp/src/arch/cohere/encoder.cpp \
 	transcribe.cpp/src/arch/cohere/decoder.cpp \
+	transcribe.cpp/src/arch/cohere_v2/model.cpp \
+	transcribe.cpp/src/arch/cohere_v2/capabilities.cpp \
+	transcribe.cpp/src/arch/cohere_v2/weights.cpp \
+	transcribe.cpp/src/arch/cohere_v2/encoder.cpp \
+	transcribe.cpp/src/arch/cohere_v2/decoder.cpp \
+	transcribe.cpp/src/arch/cohere_v2/longform.cpp \
+	transcribe.cpp/src/arch/cohere_v2/text.cpp \
+	transcribe.cpp/src/arch/cohere_v2/align.cpp \
 	transcribe.cpp/src/arch/canary/model.cpp \
 	transcribe.cpp/src/arch/canary/capabilities.cpp \
 	transcribe.cpp/src/arch/canary/weights.cpp \
@@ -180,6 +190,9 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/arch/sortformer/model.cpp \
 	transcribe.cpp/src/arch/sortformer/stream.cpp \
 	transcribe.cpp/src/arch/sortformer/weights.cpp \
+	transcribe.cpp/src/arch/nemotron3_diar/model.cpp \
+	transcribe.cpp/src/arch/nemotron3_diar/stream.cpp \
+	transcribe.cpp/src/arch/nemotron3_diar/weights.cpp \
 	transcribe.cpp/src/arch/ecapa_tdnn/graph.cpp \
 	transcribe.cpp/src/arch/ecapa_tdnn/model.cpp \
 	transcribe.cpp/src/arch/ecapa_tdnn/weights.cpp \
@@ -187,6 +200,10 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/arch/silero_vad/encoder.cpp \
 	transcribe.cpp/src/arch/silero_vad/model.cpp \
 	transcribe.cpp/src/arch/silero_vad/weights.cpp \
+	transcribe.cpp/src/arch/smart_turn/model.cpp \
+	transcribe.cpp/src/arch/sava/graph.cpp \
+	transcribe.cpp/src/arch/sava/model.cpp \
+	transcribe.cpp/src/arch/sava/weights.cpp \
 	transcribe.cpp/src/arch/voxtral/model.cpp \
 	transcribe.cpp/src/arch/voxtral/capabilities.cpp \
 	transcribe.cpp/src/arch/voxtral/weights.cpp \

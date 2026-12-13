@@ -66,8 +66,9 @@ static void print_wrapper_help(void) {
             "  --verbose             show GPU loader and backend logging\n"
             "                        (suppressed by default)\n"
             "transcribefile notes:\n"
-            "  No GPU backend in this build: runs on CPU. Metal is disabled\n"
-            "  until transcribe.cpp's ggml matches llamafile's again;\n"
+            "  GPU backends wired up in this build: metal (macOS on Apple\n"
+            "  Silicon; used by --backend auto/metal, first run compiles\n"
+            "  ggml-metal.dylib and caches it under ~/.transcribefile).\n"
             "  vulkan and cuda are not available yet.\n"
             "  Default arguments are read from .args in the executable's zip\n"
             "  store (one per line), so models can be bundled with zipalign.\n");
@@ -92,25 +93,16 @@ static void print_wrapper_help(void) {
 // load degrades silently here; transcribe.cpp reports the missing
 // backend itself, with wording that matches its own CLI.
 //
-// The dylib is built from llama.cpp's ggml (0.28 as of llama.cpp v0.8.0)
-// but runs graphs built by transcribe.cpp's own vendored ggml (0.26 as of
-// transcribe.cpp v0.4.1). That only works while both trees agree on the
+// The dylib is built from llama.cpp's ggml (1.2.0 as of llama.cpp v1.1.1)
+// but runs graphs built by transcribe.cpp's own vendored ggml (1.1.0 as of
+// transcribe.cpp v0.6.0). That only works while both trees agree on the
 // backend interface structs, struct ggml_tensor, ggml_cgraph, the
 // ggml_op numbering, and the host-side expectations of what a backend
-// does (e.g. which ops it may over-allocate). Temporary patches in
-// transcribe.cpp.patches align the two (see its README.md); when either
-// submodule is bumped, re-check the two trees before trusting Metal.
-//
-// Metal is disabled for now. llama.cpp v1.1.1 (ggml 1.2.0) moved the
-// boundary well past what those patches cover: ggml_backend_buffer_i
-// gained set_tensor_n/get_tensor_n/cpy_tensor_n, the graph-optimize
-// params gained add_scratch, and the ggml_op enum lost ADD1 and
-// DIAG_MASK_INF/ZERO and gained SLEEP and SIGMOID_BACK. transcribe.cpp's
-// ggml (0.26) reads the dylib's buffer interface with the old layout and
-// crashes on model load (SIGBUS in ggml_backend_buffer_get_alignment).
-// Re-enable together with a transcribe.cpp update whose ggml matches
-// llama.cpp's, or with alignment patches that cover these differences.
-static constexpr bool kMetalEnabled = false;
+// does (e.g. which ops it may over-allocate). transcribe.cpp.patches
+// keeps them aligned (see its README.md); when either submodule is
+// bumped, run the re-check described there before trusting Metal, and
+// set kMetalEnabled to false if the two trees no longer match.
+static constexpr bool kMetalEnabled = true;
 
 static void load_gpu_backends(char ** argv) {
     if (!kMetalEnabled) {

@@ -1,7 +1,7 @@
 diff --git a/examples/cli/main.cpp b/examples/cli/main.cpp
 --- a/transcribe.cpp/examples/cli/main.cpp
 +++ b/transcribe.cpp/examples/cli/main.cpp
-@@ -648,7 +648,11 @@ int run_file(const cli_args & args, std::ofstream * output) {
+@@ -691,7 +691,11 @@ int run_file(const cli_args & args, std::ofstream * output) {
  
  }  // namespace
  
@@ -14,7 +14,7 @@ diff --git a/examples/cli/main.cpp b/examples/cli/main.cpp
      cli_args args;
      if (!parse_args(argc, argv, args)) {
          print_usage(argv[0]);
-@@ -688,3 +692,12 @@ int main(int argc, char ** argv) {
+@@ -731,3 +735,12 @@ int main(int argc, char ** argv) {
  
      return run_file(args, output);
  }
