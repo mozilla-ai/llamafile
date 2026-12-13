@@ -298,6 +298,11 @@ TRANSCRIBE_CPP_OBJS := \
 	$(TRANSCRIBE_GGML_OBJS) \
 	$(TRANSCRIBE_LIB_OBJS)
 
+# Compile out assert() across transcribe.cpp and its ggml, as upstream's
+# Release build (its default CMAKE_BUILD_TYPE) does. GGML_ASSERT is
+# unaffected: it calls ggml_abort(), not assert().
+$(TRANSCRIBE_CPP_OBJS): private CCFLAGS += -DNDEBUG
+
 # ==============================================================================
 # Static Library
 # ==============================================================================
