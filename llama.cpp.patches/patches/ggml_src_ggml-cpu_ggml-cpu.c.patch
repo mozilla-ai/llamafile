@@ -32,7 +32,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
      GGML_TENSOR_BINARY_OP_LOCALS
  
      const int ith = params->ith;
-@@ -1838,6 +1862,24 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1838,6 +1862,47 @@ static void ggml_compute_forward_mul_mat_id(
          const int64_t nr0 = ne01;
          const int64_t nr1 = cne1;
  
@@ -43,12 +43,35 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 +        if ((vec_dot_type == GGML_TYPE_Q8_K || vec_dot_type == GGML_TYPE_Q8_0 ||
 +             vec_dot_type == GGML_TYPE_Q8_1) &&
 +            dst->type == GGML_TYPE_F32 && ne13 == 1) {
++            // Few src1 rows for this expert (e.g. token generation): instead
++            // of one fixed 1/nth slice of the expert per thread, cut it into
++            // 16-row chunks that the threads take from the expert's counter,
++            // so faster threads (the P-cores of a hybrid CPU) do more of them
++            // instead of waiting for the slow ones. Same small-batch rule as
++            // upstream's chunking below, and NUMA keeps the static split.
++            const int64_t iqk_cs = (nr0 == 1 || nr1 == 1) ? 64 : 16;
++            const bool iqk_dynamic = !ggml_is_numa() &&
++                ((nr0 + iqk_cs - 1)/iqk_cs) * ((nr1 + iqk_cs - 1)/iqk_cs) < nth*4;
++            // the expert in iqk_nparts parts; part iqk_nparts is empty, so in
++            // the dynamic case the first call only checks that iqk takes the type
++            const int iqk_nparts = iqk_dynamic ? (int)((nr0 + 15)/16) : nth;
++            int iqk_part = iqk_dynamic ? iqk_nparts : ith;
++            const void * iqk_rows = matrix_rows + cur_a*ids->ne[0]*ids->ne[1];
 +            if (llamafile_mixmul_iqk(nr0, nr1, ne00, ne11, src0->type,
 +                                     (const char *)src0_cur,
 +                                     (const char *)wdata,
 +                                     (float *)dst->data, nb1, nb2,
-+                                     matrix_rows + cur_a*ids->ne[0]*ids->ne[1],
-+                                     ith, nth)) {
++                                     iqk_rows, iqk_part, iqk_nparts)) {
++                // the counter starts at nth (see "reset current_chunk" above)
++                atomic_int * iqk_ctr = (atomic_int *)(atomic_current_chunk + cur_a);
++                while (iqk_dynamic &&
++                       (iqk_part = atomic_fetch_add_explicit(iqk_ctr, 1, memory_order_relaxed) - nth) < iqk_nparts) {
++                    llamafile_mixmul_iqk(nr0, nr1, ne00, ne11, src0->type,
++                                         (const char *)src0_cur,
++                                         (const char *)wdata,
++                                         (float *)dst->data, nb1, nb2,
++                                         iqk_rows, iqk_part, iqk_nparts);
++                }
 +                continue;
 +            }
 +        }
@@ -57,7 +80,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
          int chunk_size = 16;
          if (nr0 == 1 || nr1 == 1) {
              chunk_size = 64;
-@@ -3066,6 +3108,19 @@ struct ggml_cplan ggml_graph_plan(
+@@ -3066,6 +3131,19 @@ struct ggml_cplan ggml_graph_plan(
                          // Workspace for tiled (see tiled.h)
                          cur = GGML_PAD(cur, 64);
                          cur += ggml_tiled_wdata_size(n_tasks, node);
