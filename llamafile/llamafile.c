@@ -23,6 +23,7 @@
 #include "zip.h"
 #include <cosmo.h>
 #include <libc/assert.h>
+#include <libc/intrin/kprintf.h>
 #include <libc/str/str.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -408,6 +409,43 @@ bool llamafile_seek(struct llamafile *file, size_t offset, int whence) {
     return !fseek(file->fp, (long)offset, whence);
 }
 
+// Cosmopolitan's read() fails with EFAULT when the buffer is memory it did not
+// map itself, such as the pinned buffers a GPU module allocates, and fread()
+// hands large reads straight to it. pread() has no such check, so that kind of
+// destination is filled with it, and what it does not deliver goes through a
+// buffer of our own.
+static size_t llamafile_read_foreign(FILE *fp, char *ptr, size_t len) {
+    size_t done = 0;
+    int saved_errno = errno;
+    off_t pos = ftello(fp);
+    if (pos != -1) {
+        while (done < len) {
+            ssize_t got = pread(fileno(fp), ptr + done, len - done, pos + done);
+            if (got <= 0)
+                break;
+            done += got;
+        }
+        if (done && fseeko(fp, pos + done, SEEK_SET))
+            return 0;
+    }
+    errno = saved_errno;
+    if (done == len)
+        return done;
+    size_t cap = Min(len - done, (size_t)1 << 20);
+    char *buf = malloc(cap);
+    if (!buf)
+        return done;
+    while (done < len) {
+        size_t got = fread(buf, 1, Min(cap, len - done), fp);
+        if (!got)
+            break;
+        memcpy(ptr + done, buf, got);
+        done += got;
+    }
+    free(buf);
+    return done;
+}
+
 long llamafile_read(struct llamafile *file, void *ptr, size_t len) {
     if (len == 0)
         return 0;
@@ -421,7 +459,11 @@ long llamafile_read(struct llamafile *file, void *ptr, size_t len) {
         return amt;
     }
     errno = 0;
-    size_t ret = fread(ptr, len, 1, file->fp);
+    size_t ret;
+    if (kisdangerous(ptr))
+        ret = llamafile_read_foreign(file->fp, ptr, len) == len;
+    else
+        ret = fread(ptr, len, 1, file->fp);
     if (ferror(file->fp))
         return -1;
     if (ret != 1)
