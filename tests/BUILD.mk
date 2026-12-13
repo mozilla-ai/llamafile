@@ -262,6 +262,22 @@ o/$(MODE)/tests/host_module_test: \
 	$(CXX) $(LDFLAGS) $(LLAMAFILE_LIBC_LDFLAGS) -o $@ $^ $(LDLIBS)
 
 # ==============================================================================
+# Test: spawn_test (posix_spawn() as the product executables link it)
+# ==============================================================================
+#
+# Starts commands with posix_spawn() and checks what the child gets, what the
+# parent keeps, and that no child came from fork() where the libc has vfork().
+# The test counts forks through one more wrapper of its own.
+
+# spawn_test.o is built by the generic %.o: %.c rule
+
+o/$(MODE)/tests/spawn_test: \
+		o/$(MODE)/tests/spawn_test.o \
+		$(LLAMAFILE_LIBC_OBJS)
+	@mkdir -p $(@D)
+	$(CC) $(LDFLAGS) $(LLAMAFILE_LIBC_LDFLAGS) -Wl,--wrap=sys_fork -o $@ $^ $(LDLIBS)
+
+# ==============================================================================
 # Check: link-time adaptations took hold (see tests/libc_wrap_check.sh)
 # ==============================================================================
 
@@ -312,4 +328,5 @@ o/$(MODE)/tests: \
 	o/$(MODE)/tests/path_args_test.runs \
 	o/$(MODE)/tests/print_image_test.runs \
 	o/$(MODE)/tests/sandbox_test.runs \
+	o/$(MODE)/tests/spawn_test.runs \
 	o/$(MODE)/tests/transcribefile_smoke.runs

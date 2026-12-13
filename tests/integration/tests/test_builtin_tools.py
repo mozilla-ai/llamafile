@@ -19,6 +19,9 @@ Cosmopolitan's kill() there ends only the process it is given (NT has no
 process groups), so what cmd.exe started kept running; with llama.cpp v0.8.0
 it also held the output pipe, so the call returned only when it ended. The
 server puts the command in a Job Object and ends the job.
+
+A server that has no console (started by a service or a windowless launcher)
+must start commands like any other.
 """
 
 import random
@@ -99,6 +102,36 @@ class TestBuiltinProcessTools:
 
             info = _call_tool(server_port, "get_info", {}, timeouts.http_request)
             assert info.get("os") not in (None, "", "unknown"), info
+        finally:
+            proc.terminate()
+            proc.wait()
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows process creation")
+    def test_exec_shell_command_without_a_console(self, executable, model, server_port, timeouts):
+        runner = LlamafileRunner(executable=executable, model=model, gpu="disable", no_warmup=True)
+        proc = runner.start_server(
+            port=server_port,
+            extra_args=["--unsecure", "--tools", "exec_shell_command"],
+            creationflags=subprocess.DETACHED_PROCESS,
+        )
+        try:
+            assert LlamafileRunner.wait_for_server(
+                server_port, timeout=timeouts.server_ready, proc=proc
+            ), "Server did not become ready"
+
+            shell = _call_tool(
+                server_port, "exec_shell_command", {"command": f"echo {MARKER}"},
+                timeouts.http_request,
+            )
+            text = shell.get("plain_text_response", "")
+            assert MARKER in text, shell
+            assert "[exit code: 0]" in text, shell
+
+            failed = _call_tool(
+                server_port, "exec_shell_command", {"command": "exit 3"},
+                timeouts.http_request,
+            )
+            assert "[exit code: 3]" in failed.get("plain_text_response", ""), failed
         finally:
             proc.terminate()
             proc.wait()

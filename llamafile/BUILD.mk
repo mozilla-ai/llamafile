@@ -390,6 +390,10 @@ o/$(MODE)/llamafile/server.cpp.o: llama.cpp/tools/server/server.cpp
 LLAMAFILE_EXIT_OBJS := o/$(MODE)/llamafile/exit_status.o
 LLAMAFILE_EXIT_LDFLAGS := -Wl,--wrap=_Exit
 
+# Child processes without fork(), see llamafile/spawn.c
+LLAMAFILE_SPAWN_OBJS := o/$(MODE)/llamafile/spawn.o
+LLAMAFILE_SPAWN_LDFLAGS := -Wl,--wrap=posix_spawn
+
 # Fixed copies of libc files, see third_party/cosmopolitan/README.llamafile:
 # a posix_spawn() that uses vfork() when asked to, and a poll() that sees
 # input on a pipe within 10 ms on Windows.
@@ -407,9 +411,9 @@ LLAMAFILE_HOSTTLS_LDFLAGS := \
 	-Wl,--wrap=vfork \
 	$(foreach r,$(LLAMAFILE_HOSTTLS_REGS),-Wl,--wrap=__get_tls_$(r) -Wl,--wrap=__add_tls_$(r))
 
-# For every executable that loads a native module
-LLAMAFILE_LIBC_OBJS := $(LLAMAFILE_HOSTTLS_OBJS) $(LLAMAFILE_LIBCFIX_OBJS)
-LLAMAFILE_LIBC_LDFLAGS := $(LLAMAFILE_HOSTTLS_LDFLAGS)
+# For every executable that loads a native module or starts a process
+LLAMAFILE_LIBC_OBJS := $(LLAMAFILE_SPAWN_OBJS) $(LLAMAFILE_HOSTTLS_OBJS) $(LLAMAFILE_LIBCFIX_OBJS)
+LLAMAFILE_LIBC_LDFLAGS := $(LLAMAFILE_SPAWN_LDFLAGS) $(LLAMAFILE_HOSTTLS_LDFLAGS)
 
 # ==============================================================================
 # Main executable
