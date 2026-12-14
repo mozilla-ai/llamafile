@@ -92,8 +92,9 @@ fi
 # The list is captured first: with pipefail, `grep -q` on a pipe closes
 # it at the first match and the listing dies of SIGPIPE before it has
 # printed the devices that follow the metal one.
-devices=$("$APE" --list-devices 2>/dev/null || true)
-if ! echo "$devices" | grep -q 'kind=metal'; then
+devices=$("$APE" --list-devices 2>/dev/null) \
+    || fail "--list-devices exited non-zero"
+if ! grep -q 'kind=metal' <<< "$devices"; then
     echo "  SKIP metal: no metal device registered" \
          "(Xcode command-line tools missing?)" >&2
     exit 0
