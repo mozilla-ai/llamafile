@@ -242,6 +242,9 @@ static const struct MetalSource {
 // Log callback type (must match ggml_log_callback from ggml.h)
 typedef void (*llamafile_log_callback)(int level, const char *text, void *user_data);
 
+// Abort callback type (must match ggml_abort_callback from ggml.h)
+typedef bool (*llamafile_abort_callback)(void *data);
+
 // Pending log callback (set before dylib loads, applied during init)
 static struct {
     llamafile_log_callback callback;
@@ -259,6 +262,10 @@ static struct MetalBackend {
     ggml_backend_t (*backend_init)(void);
     bool (*backend_is_metal)(ggml_backend_t backend);
     ggml_backend_reg_t (*backend_metal_reg)(void);
+    void (*backend_set_abort_callback)(ggml_backend_t backend,
+                                       llamafile_abort_callback abort_callback,
+                                       void *user_data);
+    bool (*backend_supports_family)(ggml_backend_t backend, int family);
 
     // Logging control
     void (*log_set)(llamafile_log_callback log_callback, void *user_data);
@@ -543,6 +550,14 @@ static bool LinkMetal(const char *dso) {
     *(void **)(&g_metal.backend_metal_reg) = cosmo_dlsym(lib, "ggml_backend_metal_reg");
     ok &= (g_metal.backend_metal_reg != NULL);
 
+    *(void **)(&g_metal.backend_set_abort_callback) =
+        cosmo_dlsym(lib, "ggml_backend_metal_set_abort_callback");
+    ok &= (g_metal.backend_set_abort_callback != NULL);
+
+    *(void **)(&g_metal.backend_supports_family) =
+        cosmo_dlsym(lib, "ggml_backend_metal_supports_family");
+    ok &= (g_metal.backend_supports_family != NULL);
+
     // Import logging control (optional - don't fail if not found)
     *(void **)(&g_metal.log_set) = cosmo_dlsym(lib, "ggml_log_set");
 
@@ -649,6 +664,23 @@ bool ggml_backend_is_metal(ggml_backend_t backend) {
     if (!llamafile_has_metal())
         return false;
     return g_metal.backend_is_metal(backend);
+}
+
+// The dylib calls abort_callback only while it captures a graph
+// (GGML_METAL_CAPTURE_COMPUTE), on the thread that runs graph_compute,
+// so a host function is safe to pass.
+void ggml_backend_metal_set_abort_callback(ggml_backend_t backend,
+                                           llamafile_abort_callback abort_callback,
+                                           void *user_data) {
+    if (!llamafile_has_metal())
+        return;
+    g_metal.backend_set_abort_callback(backend, abort_callback, user_data);
+}
+
+bool ggml_backend_metal_supports_family(ggml_backend_t backend, int family) {
+    if (!llamafile_has_metal())
+        return false;
+    return g_metal.backend_supports_family(backend, family);
 }
 
 void llamafile_metal_log_set(llamafile_log_callback log_callback, void *user_data) {

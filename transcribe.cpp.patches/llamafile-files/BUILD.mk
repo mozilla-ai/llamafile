@@ -68,6 +68,15 @@ TRANSCRIBE_GGML_CPPFLAGS := \
 # back to a correct (if slower) scalar loop, avoiding a BLAS dependency
 # under cosmocc.
 #
+# TRANSCRIBE_HAS_METAL is defined, as upstream does when GGML_METAL is
+# on: it compiles in the direct ggml-metal calls of
+# src/transcribe-load-common.cpp (ggml_backend_is_metal,
+# ggml_backend_metal_supports_family,
+# ggml_backend_metal_set_abort_callback). llamafile/metal.c defines them
+# as wrappers that forward to the runtime-built ggml-metal.dylib; with no
+# dylib loaded, ggml_backend_is_metal() returns false and the others are
+# never reached.
+#
 # MINIZ_NO_* defines mirror upstream src/CMakeLists.txt: they trim the
 # vendored miniz to the compress-only deflate path Whisper's
 # compression-ratio metric needs, and avoid colliding with any system
@@ -76,6 +85,7 @@ TRANSCRIBE_GGML_CPPFLAGS := \
 TRANSCRIBE_LIB_CPPFLAGS := \
 	-DGGML_MULTIPLATFORM \
 	-DTRANSCRIBE_BUILD \
+	-DTRANSCRIBE_HAS_METAL=1 \
 	-DTRANSCRIBE_COMMIT=\"$(TRANSCRIBE_COMMIT)\" \
 	-DGGML_SCHED_MAX_COPIES=4 \
 	-DMINIZ_NO_INFLATE_APIS \

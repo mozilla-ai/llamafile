@@ -47,6 +47,17 @@ no indices; the indexed form uses the same `src[6]`/`src[7]` slots in
 both versions), and internal ops (`GGML_OP_CUSTOM` with a `NULL`
 function).
 
+transcribe.cpp also calls ggml-metal's own API, in
+`src/transcribe-load-common.cpp`, under `TRANSCRIBE_HAS_METAL` (defined
+in `llamafile-files/BUILD.mk`): `ggml_backend_is_metal()`,
+`ggml_backend_metal_supports_family()` and
+`ggml_backend_metal_set_abort_callback()`. The last one sets a no-op
+abort callback on each Metal backend, which keeps graphs under 256
+nodes (a decoder's per-token step) on ggml-metal's overlapped commit
+path. `llamafile/metal.c` defines the three as wrappers around the
+dylib's functions. A bump that calls another `ggml_backend_metal_*`
+function fails to link until `metal.c` forwards it too.
+
 GPU support stays "best effort" while the two trees are different ggml
 versions: compare the Metal and CPU transcripts when trying a new model
 family.
