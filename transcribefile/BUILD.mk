@@ -28,6 +28,7 @@ TRANSCRIBEFILE_SRCS_CPP := \
 	transcribe.cpp/examples/cli/asr.cpp \
 	transcribe.cpp/examples/cli/diarize.cpp \
 	transcribe.cpp/examples/cli/langid.cpp \
+	transcribe.cpp/examples/cli/turn.cpp \
 	transcribe.cpp/examples/cli/vad.cpp \
 	transcribe.cpp/examples/common/wav.cpp
 

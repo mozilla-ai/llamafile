@@ -33,17 +33,8 @@ Backend selection is done via transcribe.cpp's `--backend` flag
 
 | backend | status |
 |---|---|
-| metal | temporarily disabled (see below): `--backend auto` runs on CPU, `--backend metal` fails |
+| metal | supported on macOS/Apple Silicon |
 | vulkan, cuda | not wired up yet (follow-up work) |
-
-**Metal is temporarily disabled.** llama.cpp v1.1.1 (ggml 1.2.0) changed
-the backend interface structs and the `ggml_op` numbering beyond what the
-alignment patches below cover, so a dylib built from its sources crashes
-transcribe.cpp's ggml 0.26 on model load. `--backend auto` runs on CPU,
-and `--backend metal` exits with status 1 (`metal backend requested but
-not available`). The description below applies once Metal is re-enabled
-(`kMetalEnabled` in `transcribefile/main.cpp`), together with a
-transcribe.cpp whose ggml matches llama.cpp's.
 
 Metal uses llamafile's runtime loader (`llamafile/metal.c`): on first use
 the bundled ggml Metal sources are extracted from the executable's zip
@@ -66,13 +57,16 @@ differs from the one that produced the cached dylib (a submodule bump,
 a patch change), remove that directory first, or point `HOME` at an
 empty directory.
 
-The Metal sources come from llama.cpp's ggml (0.28.0 as of llama.cpp
-v0.8.0), while transcribe.cpp builds its graphs with its own vendored
-ggml (0.26.0 as of transcribe.cpp v0.4.1). Temporary patches align the
-two trees (op numbering, and which ops a backend may over-allocate)
-until transcribe.cpp catches up; see `transcribe.cpp.patches/README.md`.
-GPU support is best effort until then: compare against `--backend cpu`
-when trying a new model family.
+The Metal sources come from llama.cpp's ggml (1.2.0 as of llama.cpp
+v1.1.1), while transcribe.cpp builds its graphs with its own vendored
+ggml (1.1.0 as of transcribe.cpp v0.6.0). The two versions agree on
+everything that crosses the backend boundary once
+`transcribe.cpp.patches` has moved transcribe.cpp's own `device_uuid`
+device property out of the way; see `transcribe.cpp.patches/README.md`,
+which also has the check to run when either submodule is bumped. GPU
+support is best effort while the versions differ: compare against
+`--backend cpu` when trying a new model family. A Metal device reports
+no UUID in `--list-devices`.
 
 GPU-side logging (device init banners, per-run Metal pipeline-state
 creation) is suppressed by default; pass `--verbose` — same flag as
@@ -103,9 +97,7 @@ tests/transcribefile_smoke.sh o//transcribefile/transcribefile
 Model-free probes always run; set `TRANSCRIBEFILE_PARAKEET_GGUF` to a
 parakeet GGUF to enable the end-to-end layer, and on Apple Silicon a
 third layer checks that Metal is selected and produces transcripts
-identical to the CPU backend. While Metal is disabled (see above) no
-Metal device is registered, so that layer is skipped on Apple Silicon
-too ("SKIP metal: no metal device registered").
+identical to the CPU backend.
 
 ## How it fits together
 
@@ -116,8 +108,7 @@ too ("SKIP metal: no metal device registered").
 - `transcribe.cpp.patches/` — llamafile patches for the submodule: the
   cosmocc `BUILD.mk` plus the host-side ggml ABI patches (`GGML_CALL`,
   `free_struct`) that keep the backend interface structs identical to
-  the GPU dylibs built from llama.cpp's ggml, and a temporary op-enum
-  alignment between the two ggml versions. Its `README.md` lists every
-  patch.
+  the GPU dylibs built from llama.cpp's ggml. Its `README.md` lists
+  every patch.
 - `llamafile/gpu_backend.c`, `llamafile/metal.c` — shared GPU probe core
   and Metal runtime build, linked in via `o/$(MODE)/llamafile/gpu.a`.

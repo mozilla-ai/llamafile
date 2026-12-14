@@ -68,6 +68,15 @@ TRANSCRIBE_GGML_CPPFLAGS := \
 # back to a correct (if slower) scalar loop, avoiding a BLAS dependency
 # under cosmocc.
 #
+# TRANSCRIBE_HAS_METAL is defined, as upstream does when GGML_METAL is
+# on: it compiles in the direct ggml-metal calls of
+# src/transcribe-load-common.cpp (ggml_backend_is_metal,
+# ggml_backend_metal_supports_family,
+# ggml_backend_metal_set_abort_callback). llamafile/metal.c defines them
+# as wrappers that forward to the runtime-built ggml-metal.dylib; with no
+# dylib loaded, ggml_backend_is_metal() returns false and the others are
+# never reached.
+#
 # MINIZ_NO_* defines mirror upstream src/CMakeLists.txt: they trim the
 # vendored miniz to the compress-only deflate path Whisper's
 # compression-ratio metric needs, and avoid colliding with any system
@@ -76,6 +85,7 @@ TRANSCRIBE_GGML_CPPFLAGS := \
 TRANSCRIBE_LIB_CPPFLAGS := \
 	-DGGML_MULTIPLATFORM \
 	-DTRANSCRIBE_BUILD \
+	-DTRANSCRIBE_HAS_METAL=1 \
 	-DTRANSCRIBE_COMMIT=\"$(TRANSCRIBE_COMMIT)\" \
 	-DGGML_SCHED_MAX_COPIES=4 \
 	-DMINIZ_NO_INFLATE_APIS \
@@ -126,6 +136,7 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/transcribe-diarize.cpp \
 	transcribe.cpp/src/transcribe-langid.cpp \
 	transcribe.cpp/src/transcribe-vad.cpp \
+	transcribe.cpp/src/transcribe-turn.cpp \
 	transcribe.cpp/src/transcribe-loader.cpp \
 	transcribe.cpp/src/transcribe-arch.cpp \
 	transcribe.cpp/src/transcribe-meta.cpp \
@@ -134,6 +145,7 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/transcribe-model.cpp \
 	transcribe.cpp/src/transcribe-tokenizer.cpp \
 	transcribe.cpp/src/transcribe-prompting.cpp \
+	transcribe.cpp/src/transcribe-phrase-boost.cpp \
 	transcribe.cpp/src/transcribe-unicode.cpp \
 	transcribe.cpp/src/transcribe-unicode-data.cpp \
 	transcribe.cpp/src/transcribe-debug.cpp \
@@ -161,6 +173,14 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/arch/cohere/weights.cpp \
 	transcribe.cpp/src/arch/cohere/encoder.cpp \
 	transcribe.cpp/src/arch/cohere/decoder.cpp \
+	transcribe.cpp/src/arch/cohere_v2/model.cpp \
+	transcribe.cpp/src/arch/cohere_v2/capabilities.cpp \
+	transcribe.cpp/src/arch/cohere_v2/weights.cpp \
+	transcribe.cpp/src/arch/cohere_v2/encoder.cpp \
+	transcribe.cpp/src/arch/cohere_v2/decoder.cpp \
+	transcribe.cpp/src/arch/cohere_v2/longform.cpp \
+	transcribe.cpp/src/arch/cohere_v2/text.cpp \
+	transcribe.cpp/src/arch/cohere_v2/align.cpp \
 	transcribe.cpp/src/arch/canary/model.cpp \
 	transcribe.cpp/src/arch/canary/capabilities.cpp \
 	transcribe.cpp/src/arch/canary/weights.cpp \
@@ -180,6 +200,9 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/arch/sortformer/model.cpp \
 	transcribe.cpp/src/arch/sortformer/stream.cpp \
 	transcribe.cpp/src/arch/sortformer/weights.cpp \
+	transcribe.cpp/src/arch/nemotron3_diar/model.cpp \
+	transcribe.cpp/src/arch/nemotron3_diar/stream.cpp \
+	transcribe.cpp/src/arch/nemotron3_diar/weights.cpp \
 	transcribe.cpp/src/arch/ecapa_tdnn/graph.cpp \
 	transcribe.cpp/src/arch/ecapa_tdnn/model.cpp \
 	transcribe.cpp/src/arch/ecapa_tdnn/weights.cpp \
@@ -187,6 +210,10 @@ TRANSCRIBE_LIB_SRCS_CPP := \
 	transcribe.cpp/src/arch/silero_vad/encoder.cpp \
 	transcribe.cpp/src/arch/silero_vad/model.cpp \
 	transcribe.cpp/src/arch/silero_vad/weights.cpp \
+	transcribe.cpp/src/arch/smart_turn/model.cpp \
+	transcribe.cpp/src/arch/sava/graph.cpp \
+	transcribe.cpp/src/arch/sava/model.cpp \
+	transcribe.cpp/src/arch/sava/weights.cpp \
 	transcribe.cpp/src/arch/voxtral/model.cpp \
 	transcribe.cpp/src/arch/voxtral/capabilities.cpp \
 	transcribe.cpp/src/arch/voxtral/weights.cpp \
@@ -280,6 +307,11 @@ TRANSCRIBE_LIB_OBJS := \
 TRANSCRIBE_CPP_OBJS := \
 	$(TRANSCRIBE_GGML_OBJS) \
 	$(TRANSCRIBE_LIB_OBJS)
+
+# Compile out assert() across transcribe.cpp and its ggml, as upstream's
+# Release build (its default CMAKE_BUILD_TYPE) does. GGML_ASSERT is
+# unaffected: it calls ggml_abort(), not assert().
+$(TRANSCRIBE_CPP_OBJS): private CCFLAGS += -DNDEBUG
 
 # ==============================================================================
 # Static Library
