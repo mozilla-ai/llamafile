@@ -97,7 +97,6 @@ o/$(MODE)/diffusionfile/diffusionfile: \
 		o/$(MODE)/stable-diffusion.cpp/examples/cli/main.diffusionfile.cpp.o \
 		o/$(MODE)/stable-diffusion.cpp/stable-diffusion.cpp.a \
 		o/$(MODE)/stable-diffusion.cpp/thirdparty/zip.c.o \
-		o/$(MODE)/stable-diffusion.cpp.patches/sd_math_shim.o \
 		$(DIFFUSIONFILE_LLAMAFILE_OBJS) \
 		$(GGML_OBJS) \
 		$(TINYBLAS_CPU_OBJS) \

@@ -16,7 +16,7 @@ GGML_COMMIT := $(shell cd llama.cpp/ggml 2>/dev/null && git rev-parse --short HE
 # ==============================================================================
 
 PREFIX = /usr/local
-COSMOCC = .cosmocc/4.0.2
+COSMOCC = .cosmocc/5.1.0
 TOOLCHAIN = $(COSMOCC)/bin/cosmo
 
 CC = $(TOOLCHAIN)cc
@@ -40,7 +40,7 @@ ARCH := $(shell uname -m)
 ifeq ($(MAKE_VERSION), 3.81)
 ifneq ($(MAKECMDGOALS),cosmocc)
 # show the following message unless someone's trying to install cosmocc
-$(error please use bin/make from cosmocc.zip rather than old xcode make)
+$(error please use bin/gmake from cosmocc.zip rather than old xcode make)
 endif
 endif
 
@@ -72,5 +72,5 @@ distclean:; rm -rf o .cosmocc
 .cosmocc/3.9.7:
 	build/download-cosmocc.sh $@ 3.9.7 3f559555d08ece35bab1a66293a2101f359ac9841d563419756efa9c79f7a150
 
-.cosmocc/4.0.2:
-	build/download-cosmocc.sh $@ 4.0.2 85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44
+.cosmocc/5.1.0:
+	build/download-cosmocc.sh $@ 5.1.0 5b315854a1700760dbb9bd4b0278e924b55cbc368d233cce429c7e6d0ea2ca69

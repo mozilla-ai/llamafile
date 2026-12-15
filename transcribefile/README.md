@@ -15,7 +15,7 @@ and voice activity detection (see `transcribe.cpp/docs/models/`).
 
 ```sh
 make setup                                   # once: submodules + patches
-.cosmocc/4.0.2/bin/make -j8 o//transcribefile
+.cosmocc/5.1.0/bin/gmake -j8 o//transcribefile
 
 wget https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/main/parakeet-tdt-0.6b-v3-Q4_K_M.gguf
 o//transcribefile/transcribefile -m parakeet-tdt-0.6b-v3-Q4_K_M.gguf transcribe.cpp/samples/jfk.wav

@@ -39,9 +39,12 @@
 
 #include "gpu_backend.h"
 #include "llamafile.h"
+#include <ape/ape.h>
 #include <cosmo.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <libc/runtime/syslib.internal.h>
 #include <limits.h>
 #include <pthread.h>
 #include <spawn.h>
@@ -56,6 +59,92 @@
 
 // Declare environ for posix_spawn
 extern char **environ;
+
+// The loader interface that cosmo_dlopen() requires on Apple Silicon
+#define METAL_LOADER_INTERFACE 11
+
+// Set while RenewLoader() works: "build" in the child that builds a loader,
+// "restart" in the program it then starts again
+#define LOADER_RENEWAL_VAR "LLAMAFILE_LOADER_RENEWAL"
+
+static bool HasOutdatedLoader(void) {
+    return IsXnuSilicon() && __syslib->__version < METAL_LOADER_INTERFACE;
+}
+
+static void RemoveFlatDirectory(const char *dir) {
+    DIR *d = opendir(dir);
+    if (d) {
+        struct dirent *e;
+        char path[PATH_MAX];
+        while ((e = readdir(d))) {
+            if (snprintf(path, sizeof(path), "%s/%s", dir, e->d_name) < (int)sizeof(path))
+                unlink(path);
+        }
+        closedir(d);
+    }
+    rmdir(dir);
+}
+
+// The shell header of an executable runs the loader it finds in its cache,
+// whichever release built it, and one that predates METAL_LOADER_INTERFACE
+// cannot load the Metal module. Pointed at an empty directory the header
+// builds the loader this executable carries, so run it there, put the result
+// in place of the cached one, and start again. The cached loader stays as it
+// is when no new one could be built.
+__attribute__((__constructor__)) static void RenewLoader(void) {
+    if (!IsXnuSilicon())
+        return;
+    const char *state = getenv(LOADER_RENEWAL_VAR);
+    if (state && !strcmp(state, "build"))
+        _Exit(HasOutdatedLoader());
+    if (!HasOutdatedLoader()) {
+        unsetenv(LOADER_RENEWAL_VAR);
+        return;
+    }
+    if (state)
+        return;
+    char loader[PATH_MAX], dir[PATH_MAX], built[PATH_MAX];
+    if (commandv("ape", loader, sizeof(loader)))
+        return;  // the header prefers a loader on the PATH, which is not ours to replace
+    const char *tmpdir = getenv("TMPDIR");
+    const char *cache = tmpdir && *tmpdir ? tmpdir : getenv("HOME");
+    if (!cache || !*cache)
+        cache = ".";
+    if (snprintf(loader, sizeof(loader), "%s/.ape-" APE_VERSION_STR, cache) >= (int)sizeof(loader) ||
+        snprintf(dir, sizeof(dir), "%s.new.%d", loader, getpid()) >= (int)sizeof(dir) ||
+        snprintf(built, sizeof(built), "%s/.ape-" APE_VERSION_STR, dir) >= (int)sizeof(built))
+        return;
+    if (mkdir(dir, 0700))
+        return;
+    char *prog = GetProgramExecutableName();
+    char *saved_tmpdir = tmpdir ? strdup(tmpdir) : NULL;
+    setenv("TMPDIR", dir, 1);
+    setenv(LOADER_RENEWAL_VAR, "build", 1);
+    char *build_args[] = {"/bin/sh", prog, NULL};
+    int pid, status;
+    bool ok = !posix_spawn(&pid, build_args[0], NULL, NULL, build_args, environ) &&
+              waitpid(pid, &status, 0) == pid && WIFEXITED(status) && !WEXITSTATUS(status) &&
+              !rename(built, loader);
+    RemoveFlatDirectory(dir);
+    if (saved_tmpdir)
+        setenv("TMPDIR", saved_tmpdir, 1);
+    else
+        unsetenv("TMPDIR");
+    free(saved_tmpdir);
+    if (!ok) {
+        unsetenv(LOADER_RENEWAL_VAR);
+        return;
+    }
+    char *args[__argc + 2];
+    args[0] = "/bin/sh";
+    args[1] = prog;
+    for (int i = 1; i < __argc; ++i)
+        args[i + 1] = __argv[i];
+    args[__argc + 1] = NULL;
+    setenv(LOADER_RENEWAL_VAR, "restart", 1);
+    tinyprint(2, prog, ": replaced the outdated APE loader ", loader, "\n", NULL);
+    execve(args[0], args, environ);
+}
 
 // Embed all Metal source files into the executable
 // Core ggml (for self-contained dylib)
@@ -533,6 +622,14 @@ static bool LinkMetal(const char *dso) {
     // Load dynamic shared object using Cosmopolitan's dlopen
     void *lib = cosmo_dlopen(dso, RTLD_LAZY);
     if (!lib) {
+        if (HasOutdatedLoader()) {
+            fprintf(stderr,
+                    "warning: Metal is unavailable: the APE loader that started this program is "
+                    "older than the program. A cached loader is replaced automatically when "
+                    "the cc command works (xcode-select --install) and the loader's directory "
+                    "is writable; an ape command on the PATH has to be updated by hand\n");
+            return false;
+        }
         char *err = cosmo_dlerror();
         llamafile_info("metal", "failed to load library %s: %s",
                        dso, err ? err : "unknown error");

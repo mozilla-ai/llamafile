@@ -205,9 +205,10 @@ void llamafile_vulkan_log_set(llamafile_log_callback log_callback, void *user_da
 // llamafile_job_attach() puts the child `pid` (spawned, not yet waited for) in
 // a new job and returns it. Call it right after spawning: what the child starts
 // before then stays out of the job. llamafile_job_kill() ends every process in
-// the job, as kill(SIGKILL) ends one; llamafile_job_close() releases the job,
-// and its processes keep running. On other systems, and when the job cannot be
-// made, attach returns 0 and the other two do nothing. In llamafile.c.
+// the job, as kill(SIGKILL) ends one; llamafile_job_close() releases the job
+// and ends what is still in it, as Windows does when the process holding the
+// job exits. On other systems, and when the job cannot be made, attach
+// returns 0 and the other two do nothing. In llamafile.c.
 intptr_t llamafile_job_attach(int pid);
 void llamafile_job_kill(intptr_t job);
 void llamafile_job_close(intptr_t job);

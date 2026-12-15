@@ -15,6 +15,22 @@ If you use zsh and have trouble running llamafile, try saying `sh -c
 ./llamafile`. This is due to a bug that was fixed in zsh 5.9+. The same
 is the case for Python `subprocess`, old versions of Fish, etc.
 
+#### Mac warning "Metal is unavailable: the APE loader that started this program is older than the program"
+
+llamafile starts through a small loader program, which it builds on its
+first run and keeps as `.ape-1.10` in `$TMPDIR` (in your home directory
+when `TMPDIR` is not set). Using the GPU needs the loader of this
+release. A llamafile that finds an older one in that place builds the
+new one, puts it there and says so once. Three things can stop it.
+llamafile then runs on the CPU, or stops with a fatal error when
+`--gpu apple` was given:
+
+- The `cc` command does not work, which is common after a macOS upgrade:
+  run `xcode-select --install`.
+- The directory that holds the loader is not writable.
+- An `ape` command is installed on your `PATH`, which is used first:
+  update that command or remove it.
+
 
 #### Mac error "... cannot be opened because the developer cannot be verified"
 
@@ -34,6 +50,27 @@ sudo chmod +x /usr/bin/ape
 sudo sh -c "echo ':APE:M::MZqFpD::/usr/bin/ape:' >/proc/sys/fs/binfmt_misc/register"
 sudo sh -c "echo ':APE-jart:M::jartsr::/usr/bin/ape:' >/proc/sys/fs/binfmt_misc/register"
 ```
+
+#### Linux error "failed to compile dlopen support, please install the system compiler"
+
+To load a GPU module, llamafile needs a small helper program. It builds
+the helper with the system's C compiler (`cc`) the first time, and keeps
+it in the `.cosmo` directory of `$TMPDIR` (of your home directory when
+`TMPDIR` is not set). A helper built by an earlier release of llamafile
+is not reused, so a system that already ran llamafile on its GPU builds
+a new one after an upgrade.
+
+Without a C compiler the helper cannot be built and no GPU module is
+loaded. llamafile prints the line above and runs on the CPU, or stops
+with a fatal error when a GPU was requested with `--gpu`. To fix it:
+
+- Install a C compiler, for example `sudo apt install gcc`, and start
+  llamafile again.
+- On a system with a read-only root file system, such as SteamOS, start
+  llamafile once inside a container that has a compiler and shares your
+  home directory (distrobox, toolbox). The helper built there is then
+  used outside the container too. This was tested with an Ubuntu 24.04
+  distrobox on SteamOS 3.9.
 
 ### Windows
 As mentioned above, on Windows you may need to rename your llamafile by

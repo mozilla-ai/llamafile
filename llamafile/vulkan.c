@@ -73,6 +73,9 @@ static bool ImportVulkanImpl(void) {
 
     // Try to load pre-built DSO
     if (!llamafile_try_load_prebuilt_dso(vulkan_dso, "vulkan", LinkVulkan)) {
+        if (!g_vulkan.load_error[0])
+            snprintf(g_vulkan.load_error, sizeof(g_vulkan.load_error),
+                     "no usable %s was found", vulkan_dso);
         // No pre-built DSO found
         llamafile_info("vulkan", "no pre-built GPU library found");
         llamafile_info("vulkan", "to enable Vulkan support, build with:");
@@ -100,6 +103,16 @@ static void ImportVulkan(void) {
         int count = gpu_call_device_count(g_vulkan.get_device_count);
         llamafile_info("vulkan", "found %d GPU device(s)", count);
     } else if (FLAG_gpu == LLAMAFILE_GPU_VULKAN) {
+        if (g_vulkan.load_error[0]) {
+            fprintf(stderr,
+                    "fatal error: --gpu vulkan was explicitly requested but the Vulkan "
+                    "module was not loaded\n"
+                    "  - %s\n"
+                    "  - retry with --gpu auto to use the best available backend "
+                    "(falls back to CPU), or --gpu disabled to force CPU\n",
+                    g_vulkan.load_error);
+            exit(1);
+        }
         // Vulkan was explicitly requested but the probe found no usable device
         // (or the driver faulted during probe and was skipped to keep the
         // process alive -- see gpu_backend.c). Fail loudly rather than

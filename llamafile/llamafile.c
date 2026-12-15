@@ -23,6 +23,7 @@
 #include "zip.h"
 #include <cosmo.h>
 #include <libc/assert.h>
+#include <libc/intrin/kprintf.h>
 #include <libc/str/str.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -408,6 +409,44 @@ bool llamafile_seek(struct llamafile *file, size_t offset, int whence) {
     return !fseek(file->fp, (long)offset, whence);
 }
 
+// Cosmopolitan's read() fails with EFAULT when the buffer is memory it did not
+// map itself, such as the pinned buffers a GPU module allocates, and fread()
+// hands large reads straight to it. pread() has no such check, so that kind of
+// destination is filled with it, and what it does not deliver goes through a
+// buffer of our own. Returns the number of bytes read, or -1 with errno set
+// for a failure that leaves no error in the stream.
+static ssize_t llamafile_read_foreign(FILE *fp, char *ptr, size_t len) {
+    size_t done = 0;
+    int saved_errno = errno;
+    off_t pos = ftello(fp);
+    if (pos != -1) {
+        while (done < len) {
+            ssize_t got = pread(fileno(fp), ptr + done, len - done, pos + done);
+            if (got <= 0)
+                break;
+            done += got;
+        }
+        if (done && fseeko(fp, pos + done, SEEK_SET))
+            return -1;
+    }
+    errno = saved_errno;
+    if (done == len)
+        return done;
+    size_t cap = Min(len - done, (size_t)1 << 20);
+    char *buf = malloc(cap);
+    if (!buf)
+        return -1;
+    while (done < len) {
+        size_t got = fread(buf, 1, Min(cap, len - done), fp);
+        if (!got)
+            break;
+        memcpy(ptr + done, buf, got);
+        done += got;
+    }
+    free(buf);
+    return done;
+}
+
 long llamafile_read(struct llamafile *file, void *ptr, size_t len) {
     if (len == 0)
         return 0;
@@ -421,7 +460,15 @@ long llamafile_read(struct llamafile *file, void *ptr, size_t len) {
         return amt;
     }
     errno = 0;
-    size_t ret = fread(ptr, len, 1, file->fp);
+    size_t ret;
+    if (kisdangerous(ptr)) {
+        ssize_t got = llamafile_read_foreign(file->fp, ptr, len);
+        if (got == -1)
+            return -1;
+        ret = (size_t)got == len;
+    } else {
+        ret = fread(ptr, len, 1, file->fp);
+    }
     if (ferror(file->fp))
         return -1;
     if (ret != 1)
@@ -945,15 +992,43 @@ void llamafile_early_gpu_init(char **argv) {
 }
 
 // ==============================================================================
+// Windows: the console of child processes
+// ==============================================================================
+
+#ifdef __x86_64__
+#include <libc/nt/console.h>
+#include <libc/nt/enum/processcreationflags.h>
+#include <libc/proc/ntspawn.h>
+#include <libc/sysv/pib.h>
+
+// Takes the place of the libc's function of this name, which makes every
+// child of a process without a console window a detached one. A detached
+// cmd.exe hands the programs it starts a new console in place of the pipes
+// it was given, so a tool command's output never comes back. Here a child
+// shares our console when we have one, with or without a window, and gets
+// one without a window when we have none: either way the pipes are kept and
+// no window opens.
+uint32_t __get_creation_flags_nt(void) {
+    uint32_t flags = __get_pib()->dwCreationFlags;
+    if (!(flags & kNtDetachedProcess) && !GetConsoleCP())
+        flags |= kNtCreateNoWindow;
+    return flags;
+}
+#endif
+
+// ==============================================================================
 // Windows Job Objects (see llamafile.h)
 // ==============================================================================
 
 #ifdef __x86_64__
 #include <libc/nt/dll.h>
+#include <libc/nt/enum/jobobjectinfoclass.h>
 #include <libc/nt/enum/processaccess.h>
 #include <libc/nt/process.h>
 #include <libc/nt/runtime.h>
+#include <libc/proc/proc.h>
 #include <pthread.h>
+#include <signal.h>
 
 // kernel32 exports these, but Cosmopolitan does not import them
 static struct {
@@ -961,7 +1036,28 @@ static struct {
     int64_t(__attribute__((__ms_abi__)) * create)(void *, const void *);
     int32_t(__attribute__((__ms_abi__)) * assign)(int64_t, int64_t);
     int32_t(__attribute__((__ms_abi__)) * terminate)(int64_t, uint32_t);
+    int32_t(__attribute__((__ms_abi__)) * set_info)(int64_t, int, const void *, uint32_t);
 } g_job = {PTHREAD_ONCE_INIT};
+
+// JOBOBJECT_EXTENDED_LIMIT_INFORMATION, which Cosmopolitan does not define
+struct NtJobExtendedLimits {
+    int64_t PerProcessUserTimeLimit;
+    int64_t PerJobUserTimeLimit;
+    uint32_t LimitFlags;
+    uint64_t MinimumWorkingSetSize;
+    uint64_t MaximumWorkingSetSize;
+    uint32_t ActiveProcessLimit;
+    uint64_t Affinity;
+    uint32_t PriorityClass;
+    uint32_t SchedulingClass;
+    uint64_t IoCounters[6];
+    uint64_t ProcessMemoryLimit;
+    uint64_t JobMemoryLimit;
+    uint64_t PeakProcessMemoryUsed;
+    uint64_t PeakJobMemoryUsed;
+};
+_Static_assert(sizeof(struct NtJobExtendedLimits) == 144, "x86-64 layout");
+#define kNtJobObjectLimitKillOnJobClose 0x2000
 
 static void llamafile_job_init(void) {
     int64_t kernel32 = GetModuleHandle("kernel32.dll");
@@ -970,22 +1066,55 @@ static void llamafile_job_init(void) {
     *(void **)&g_job.create = GetProcAddress(kernel32, "CreateJobObjectW");
     *(void **)&g_job.assign = GetProcAddress(kernel32, "AssignProcessToJobObject");
     *(void **)&g_job.terminate = GetProcAddress(kernel32, "TerminateJobObject");
+    *(void **)&g_job.set_info = GetProcAddress(kernel32, "SetInformationJobObject");
+}
+
+// Cosmopolitan's pids are its own numbers on Windows, so the Windows process
+// id comes from the libc's entry for the child. When posix_spawn() returns,
+// the execve() of its vfork() child has put the process in hProcess2, and
+// hProcess still holds an event, until the libc's process thread moves the
+// process into hProcess; it does so under the same lock.
+static uint32_t llamafile_job_winpid(int pid) {
+    uint32_t winpid = 0;
+    sigset_t all, old;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &old);
+    __proc_lock();
+    for (struct Dll *e = dll_first(__proc.list); e; e = dll_next(__proc.list, e)) {
+        struct Proc *pr = PROC_CONTAINER(e);
+        if (pr->pid == pid) {
+            winpid = GetProcessId(pr->hProcess2 ? pr->hProcess2 : pr->hProcess);
+            break;
+        }
+    }
+    __proc_unlock();
+    pthread_sigmask(SIG_SETMASK, &old, 0);
+    return winpid;
 }
 #endif
 
 intptr_t llamafile_job_attach(int pid) {
 #ifdef __x86_64__
-    if (!IsWindows() || pid <= 0)
+    if (!IsWindows() || pid <= 0 || pid == getpid())
         return 0;
     pthread_once(&g_job.once, llamafile_job_init);
     if (!g_job.create || !g_job.assign || !g_job.terminate)
         return 0;
+    uint32_t winpid = llamafile_job_winpid(pid);
+    if (!winpid)
+        return 0;
     int64_t job = g_job.create(0, 0);
     if (!job)
         return 0;
-    // the pid is still ours: Cosmopolitan holds the child's handle until it is
+    // Windows ends what is still in the job when its last handle closes, at
+    // the latest when this process exits
+    if (g_job.set_info) {
+        struct NtJobExtendedLimits limits = {.LimitFlags = kNtJobObjectLimitKillOnJobClose};
+        g_job.set_info(job, kNtJobObjectExtendedLimitInformation, &limits, sizeof(limits));
+    }
+    // the id is still the child's: Cosmopolitan holds its handle until it is
     // waited for, and NT does not reuse the id of a process with open handles
-    int64_t process = OpenProcess(kNtProcessSetQuota | kNtProcessTerminate, false, pid);
+    int64_t process = OpenProcess(kNtProcessSetQuota | kNtProcessTerminate, false, winpid);
     bool ok = process && g_job.assign(job, process);
     if (process)
         CloseHandle(process);

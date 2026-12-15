@@ -7,5 +7,5 @@ description: Clean llamafile build outputs
 Remove all build outputs from the `o/` directory.
 
 ```bash
-.cosmocc/4.0.2/bin/make clean
+.cosmocc/5.1.0/bin/gmake clean
 ```

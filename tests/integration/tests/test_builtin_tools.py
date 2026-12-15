@@ -18,12 +18,17 @@ On Windows a timed-out command must also take down what it started:
 Cosmopolitan's kill() there ends only the process it is given (NT has no
 process groups), so what cmd.exe started kept running; with llama.cpp v0.8.0
 it also held the output pipe, so the call returned only when it ended. The
-server puts the command in a Job Object and ends the job.
+server puts the command in a Job Object and ends the job. Windows ends the job
+too when the server is ended from outside while a command runs.
+
+A server that has no console (started by a service or a windowless launcher)
+must start commands like any other.
 """
 
 import random
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -103,6 +108,36 @@ class TestBuiltinProcessTools:
             proc.terminate()
             proc.wait()
 
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows process creation")
+    def test_exec_shell_command_without_a_console(self, executable, model, server_port, timeouts):
+        runner = LlamafileRunner(executable=executable, model=model, gpu="disable", no_warmup=True)
+        proc = runner.start_server(
+            port=server_port,
+            extra_args=["--unsecure", "--tools", "exec_shell_command"],
+            creationflags=subprocess.DETACHED_PROCESS,
+        )
+        try:
+            assert LlamafileRunner.wait_for_server(
+                server_port, timeout=timeouts.server_ready, proc=proc
+            ), "Server did not become ready"
+
+            shell = _call_tool(
+                server_port, "exec_shell_command", {"command": f"echo {MARKER}"},
+                timeouts.http_request,
+            )
+            text = shell.get("plain_text_response", "")
+            assert MARKER in text, shell
+            assert "[exit code: 0]" in text, shell
+
+            failed = _call_tool(
+                server_port, "exec_shell_command", {"command": "exit 3"},
+                timeouts.http_request,
+            )
+            assert "[exit code: 3]" in failed.get("plain_text_response", ""), failed
+        finally:
+            proc.terminate()
+            proc.wait()
+
     @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object behavior")
     def test_timeout_ends_what_the_command_started(self, executable, model, server_port, timeouts):
         # ping -n 37 runs for about 36 s; the tool's timeout is 2 s. -w (how long to
@@ -148,3 +183,62 @@ class TestBuiltinProcessTools:
             finally:
                 proc.terminate()
                 proc.wait()
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows Job Object behavior")
+    def test_server_exit_ends_what_the_command_started(self, executable, model, server_port, timeouts):
+        # the server is ended from outside while the command runs, so it never
+        # ends the command's job itself; the marker works as in the test above
+        token = random.randint(10**8, 4 * 10**9)
+        command = f"ping -n 37 -w {token} 127.0.0.1"
+        marker = f"-w {token} 127.0.0.1"
+        runner = LlamafileRunner(executable=executable, model=model, gpu="disable", no_warmup=True)
+        proc = runner.start_server(
+            port=server_port,
+            extra_args=["--unsecure", "--tools", "exec_shell_command"],
+        )
+
+        def call():
+            try:
+                _call_tool(
+                    server_port, "exec_shell_command", {"command": command, "timeout": 60},
+                    timeouts.http_request,
+                )
+            except requests.RequestException:
+                pass  # the server goes away during the call
+
+        caller = threading.Thread(target=call, daemon=True)
+        started = False
+        try:
+            assert LlamafileRunner.wait_for_server(
+                server_port, timeout=timeouts.server_ready, proc=proc
+            ), "Server did not become ready"
+
+            caller.start()
+            started = True
+            running = []
+            for _ in range(40):
+                running = _windows_processes(marker)
+                if any("ping" in entry.lower() for entry in running):
+                    break
+                time.sleep(0.25)
+            assert any("ping" in entry.lower() for entry in running), f"ping did not start: {running}"
+
+            proc.kill()
+            proc.wait()
+            left = _windows_processes(marker)
+            for _ in range(20):
+                if not left:
+                    break
+                time.sleep(0.25)
+                left = _windows_processes(marker)
+            assert not left, f"still running after the server ended: {left}"
+        finally:
+            try:
+                for entry in _windows_processes(marker):
+                    subprocess.run(["taskkill", "/F", "/PID", entry.split()[0]], capture_output=True)
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait()
+                if started:
+                    caller.join(timeout=5)

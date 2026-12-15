@@ -420,6 +420,7 @@ class LlamafileRunner:
         log_file: str | None = None,
         stderr_file: str | None = None,
         env: dict[str, str] | None = None,
+        creationflags: int = 0,
     ) -> subprocess.Popen:
         """Start llamafile in server mode.
 
@@ -437,6 +438,8 @@ class LlamafileRunner:
                       logger and reach stderr, not --log-file.
             env: Extra environment variables for the server process, on top
                  of the inherited environment.
+            creationflags: Windows process creation flags for the server
+                 process (e.g. subprocess.DETACHED_PROCESS); 0 elsewhere.
 
         Returns:
             Popen process handle (caller must terminate)
@@ -465,6 +468,7 @@ class LlamafileRunner:
                 stderr=stderr,
                 text=True,
                 env={**os.environ, **env} if env else None,
+                creationflags=creationflags,
             )
         finally:
             if stderr_file:
