@@ -413,8 +413,9 @@ bool llamafile_seek(struct llamafile *file, size_t offset, int whence) {
 // map itself, such as the pinned buffers a GPU module allocates, and fread()
 // hands large reads straight to it. pread() has no such check, so that kind of
 // destination is filled with it, and what it does not deliver goes through a
-// buffer of our own.
-static size_t llamafile_read_foreign(FILE *fp, char *ptr, size_t len) {
+// buffer of our own. Returns the number of bytes read, or -1 with errno set
+// for a failure that leaves no error in the stream.
+static ssize_t llamafile_read_foreign(FILE *fp, char *ptr, size_t len) {
     size_t done = 0;
     int saved_errno = errno;
     off_t pos = ftello(fp);
@@ -426,7 +427,7 @@ static size_t llamafile_read_foreign(FILE *fp, char *ptr, size_t len) {
             done += got;
         }
         if (done && fseeko(fp, pos + done, SEEK_SET))
-            return 0;
+            return -1;
     }
     errno = saved_errno;
     if (done == len)
@@ -434,7 +435,7 @@ static size_t llamafile_read_foreign(FILE *fp, char *ptr, size_t len) {
     size_t cap = Min(len - done, (size_t)1 << 20);
     char *buf = malloc(cap);
     if (!buf)
-        return done;
+        return -1;
     while (done < len) {
         size_t got = fread(buf, 1, Min(cap, len - done), fp);
         if (!got)
@@ -460,10 +461,14 @@ long llamafile_read(struct llamafile *file, void *ptr, size_t len) {
     }
     errno = 0;
     size_t ret;
-    if (kisdangerous(ptr))
-        ret = llamafile_read_foreign(file->fp, ptr, len) == len;
-    else
+    if (kisdangerous(ptr)) {
+        ssize_t got = llamafile_read_foreign(file->fp, ptr, len);
+        if (got == -1)
+            return -1;
+        ret = (size_t)got == len;
+    } else {
         ret = fread(ptr, len, 1, file->fp);
+    }
     if (ferror(file->fp))
         return -1;
     if (ret != 1)
