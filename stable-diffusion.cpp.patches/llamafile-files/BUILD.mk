@@ -152,14 +152,6 @@ o/$(MODE)/stable-diffusion.cpp/examples/cli/main.diffusionfile.cpp.o: \
 	$(COMPILE.cc) $(SD_INCS) $(SD_CPPFLAGS) -DDIFFUSIONFILE -frtti -std=gnu++23 -o $@ $<
 
 # ==============================================================================
-# Math shim for cosmocc (llround missing from libc)
-# ==============================================================================
-
-o/$(MODE)/stable-diffusion.cpp.patches/sd_math_shim.o: stable-diffusion.cpp.patches/sd_math_shim.cpp stable-diffusion.cpp/BUILD.mk $(COSMOCC)
-	@mkdir -p $(@D)
-	$(COMPILE.cc) $(SD_INCS) -frtti -std=gnu++23 -o $@ $<
-
-# ==============================================================================
 # Third-party zip (needed by torch_zip_io)
 # ==============================================================================
 
