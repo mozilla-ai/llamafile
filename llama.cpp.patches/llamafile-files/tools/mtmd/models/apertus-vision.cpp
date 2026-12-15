@@ -56,6 +56,10 @@ static ggml_tensor * apertus_conv_2d(
     for (int64_t ky = 0; ky < KH; ky++) {
         for (int64_t kx = 0; kx < KW; kx++) {
             ggml_tensor * wk = KW * KH > 1 ? ggml_view_2d(ctx0, wt, Cin, Cout, wt->nb[1], kx * wt->nb[2] + ky * wt->nb[3]) : wt;
+            if (out) {
+                // 0 * out[0] makes the tap wait for the previous sum, so a backend that reorders the graph cannot keep all tap outputs alive at once
+                wk = ggml_add(ctx0, wk, ggml_scale(ctx0, ggml_view_1d(ctx0, out, 1, 0), 0.0f));
+            }
             ggml_tensor * xk;
             if (stride == 1) {
                 xk = ggml_view_2d(ctx0, xc, Cin, n, xc->nb[1], (kx + ky * Wp) * xc->nb[1]);
