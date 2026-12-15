@@ -987,6 +987,31 @@ void llamafile_early_gpu_init(char **argv) {
 }
 
 // ==============================================================================
+// Windows: the console of child processes
+// ==============================================================================
+
+#ifdef __x86_64__
+#include <libc/nt/console.h>
+#include <libc/nt/enum/processcreationflags.h>
+#include <libc/proc/ntspawn.h>
+#include <libc/sysv/pib.h>
+
+// Takes the place of the libc's function of this name, which makes every
+// child of a process without a console window a detached one. A detached
+// cmd.exe hands the programs it starts a new console in place of the pipes
+// it was given, so a tool command's output never comes back. Here a child
+// shares our console when we have one, with or without a window, and gets
+// one without a window when we have none: either way the pipes are kept and
+// no window opens.
+uint32_t __get_creation_flags_nt(void) {
+    uint32_t flags = __get_pib()->dwCreationFlags;
+    if (!(flags & kNtDetachedProcess) && !GetConsoleCP())
+        flags |= kNtCreateNoWindow;
+    return flags;
+}
+#endif
+
+// ==============================================================================
 // Windows Job Objects (see llamafile.h)
 // ==============================================================================
 
