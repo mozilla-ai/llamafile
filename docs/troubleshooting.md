@@ -15,6 +15,21 @@ If you use zsh and have trouble running llamafile, try saying `sh -c
 ./llamafile`. This is due to a bug that was fixed in zsh 5.9+. The same
 is the case for Python `subprocess`, old versions of Fish, etc.
 
+#### Mac warning "Metal is unavailable: the APE loader that started this program is older than the program"
+
+llamafile starts through a small loader program, which it builds on its
+first run and keeps as `.ape-1.10` in `$TMPDIR` (in your home directory
+when `TMPDIR` is not set). Using the GPU needs the loader of this
+release. A llamafile that finds an older one in that place builds the
+new one, puts it there and says so once. Three things can stop it, and
+llamafile then keeps running on the CPU:
+
+- The `cc` command does not work, which is common after a macOS upgrade:
+  run `xcode-select --install`.
+- The directory that holds the loader is not writable.
+- An `ape` command is installed on your `PATH`, which is used first:
+  update that command or remove it.
+
 
 #### Mac error "... cannot be opened because the developer cannot be verified"
 
