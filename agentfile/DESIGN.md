@@ -29,6 +29,11 @@ another harness.
    format and OTLP/JSON spans, written without the OTel SDK.
 7. **API drift**: depending on server-tools internals is a conscious
    choice. We can pin, or start vendoring, if they churn too hard.
+8. **Models from Hugging Face**: `-hf` goes through llama.cpp's
+   `common_models_handler_init` and `common_models_handler_apply`, the
+   two calls `common_params_parse` makes once it has the flags. A
+   repository resolves to the same file, in the same cache, as in
+   llamafile and llama-server, and upstream fixes arrive with each sync.
 
 ## Architecture
 
@@ -120,6 +125,18 @@ of it could go upstream:
   overridden.
 - `--system-file PATH` reads the system prompt from a file, `/zip/` paths
   included.
+- The model comes from `-m PATH` or `-hf REPO[:QUANT]` (with `-hff`,
+  `-hft`, `--offline`); the later of `-m` and `-hf` wins. For `-hf`,
+  agentfile fills in the few `common_params` fields llama.cpp's model
+  handler reads, with the mmproj left out (agent.cpp is text-only). The
+  handler's two steps are split around the record files:
+  `common_models_handler_init` resolves the files from the repository's
+  listing (or the cache, when offline or unreachable) before them, so a
+  missing repository, quant or file fails at once (exit 3), and gives
+  the model name the records use; `common_models_handler_apply`
+  downloads after them. llama.cpp draws its progress bar on stdout, and
+  only on a terminal, so with stdout piped `DownloadProgress`
+  (`download_progress.h`) reports on stderr.
 - `-c/--ctx-size` defaults to `kDefaultCtx` (65536, room for a few full
   `http_fetch` results plus history). The context never exceeds the
   model's training context, the default included; `0` asks for exactly
@@ -272,6 +289,10 @@ o//third_party/zipalign/zipalign -j0 my-agent model.gguf system.md .args
 #   --searxng-url http://localhost:8888
 ```
 
+Or leave the model out of the binary: with `-hf USER/MODEL:QUANT` in
+`.args` in place of `-m /zip/model.gguf`, the agent downloads it on its
+first run (and a user can still swap it with `-m` or `-hf`).
+
 `--session` and `--trace` stay off in `.args`: recording is the user's
 opt-in. **Never** put `--yes` in `.args`: a packaged agent must not
 silently pre-authorize destructive tools.
@@ -294,14 +315,12 @@ silently pre-authorize destructive tools.
   - two-tier help: short agentfile help, then `--help` delegates to
     llama.cpp's full catalogue. Delegating, not copying, keeps it from
     drifting;
-  - `-hf REPO[:TAG]` and URLs through `common_download_model` (HF cache,
-    `--offline`), with download progress on stderr. A packaged agent can
-    then carry `-hf repo:tag` instead of an embedded model;
   - open: agent.cpp's `ModelConfig` covers a subset of `common_params`.
     Either extend agent.cpp's Model to take `common_params`, or document
     the flags it ignores (`-ngl`, flash-attn, …).
 - **Tests**: `tests/integration/tests/test_agentfile.py` covers the tools,
-  sessions, confirmations and flag validation. Still missing: a
+  sessions, confirmations and flag validation; `test_agentfile_hf.py`
+  covers `-hf` against a mock Hugging Face endpoint. Still missing: a
   `--max-iterations` run, a trace schema check, a packaged `.args` run,
   and a compile-only `o//agentfile` check on llama.cpp bumps.
 - `--otlp-endpoint URL`: POST the same OTLP/JSON to a collector

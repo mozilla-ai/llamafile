@@ -10,6 +10,9 @@ installation and no server.
 # Plain question, no tools
 ./agentfile -m Qwen3-4B.gguf -p "Explain git rebase in two sentences."
 
+# The same, with the model taken from Hugging Face (downloaded once)
+./agentfile -hf ggml-org/Qwen3-4B-GGUF -p "Explain git rebase in two sentences."
+
 # Let it use the web (asks before each network call; --yes skips asking)
 ./agentfile -m Qwen3-4B.gguf --tools all --searxng-url http://localhost:8888 \
     -p "Find the latest llamafile release and summarize what changed."
@@ -21,6 +24,39 @@ installation and no server.
 The answer goes to stdout; everything else (tool activity, prompts,
 warnings) goes to stderr. `./agentfile result.txt 2>/dev/null` style
 piping works as you would expect.
+
+## Models
+
+`-m PATH` loads a GGUF file. `-hf USER/MODEL[:QUANT]` takes it from a
+[Hugging Face](https://huggingface.co/models?library=gguf) repository
+instead, as llamafile and llama.cpp do: the first run downloads it, later
+runs load it from the cache.
+
+```sh
+./agentfile -hf ggml-org/Qwen3-4B-GGUF -p "..."         # Q4_K_M, the default
+./agentfile -hf ggml-org/Qwen3-4B-GGUF:Q8_0 -p "..."    # another quant
+./agentfile -hf ggml-org/Qwen3-4B-GGUF -hff Qwen3-4B-f16.gguf -p "..."   # a file by name
+```
+
+- Without `:QUANT` the pick is Q4_K_M, else Q8_0, else the repository's
+  first GGUF. A model split into several files is downloaded whole.
+  Multimodal projectors (mmproj files) are not: agentfile works on text.
+- The cache is Hugging Face's own, `~/.cache/huggingface/hub` unless
+  `$LLAMA_CACHE`, `$HF_HUB_CACHE` or `$HF_HOME` (its `hub` folder) says
+  otherwise, in that order. llamafile, llama.cpp and the `hf` CLI share
+  it: a model any of them downloaded is not downloaded again.
+- Each run asks the Hub which files are current: two quick requests, and
+  no download unless the files changed. When the Hub can't be reached,
+  the cached copy is used. `--offline` uses the cache without any
+  request.
+- Gated and private repositories need an access token: `HF_TOKEN` in the
+  environment, or `-hft TOKEN` (but a command line shows in the process
+  list).
+- `MODEL_ENDPOINT` points `-hf` at another server with the Hugging Face
+  API, such as a mirror.
+- With the answer piped, the download progress shows on stderr; on a
+  terminal, llama.cpp draws its own progress bar.
+- `-m` and `-hf` replace each other: the later one wins.
 
 ## Tools
 
