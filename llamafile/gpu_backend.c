@@ -100,6 +100,10 @@ void gpu_backend_unlink(GpuBackend *b) {
 // the BSDs it loads modules through a helper program that it compiles with cc
 // on first use, and it reports a helper it could not build or start as an
 // unsupported platform.
+//
+// Call it right after the call that failed and nowhere else: with no error
+// pending, cosmo_dlerror() crashes on Linux (it copies the host's dlerror()
+// result, which is then NULL).
 static const char *gpu_load_error_text(void) {
     const char *err = cosmo_dlerror();
     if (!err || !*err)
@@ -108,6 +112,16 @@ static const char *gpu_load_error_text(void) {
         return "the helper program that loads GPU modules is not available; "
                "it is built with the C compiler (cc) on first use";
     return err;
+}
+
+// Looks up a symbol the backend cannot work without, and keeps the reason for
+// the first one that is missing.
+static void *gpu_required_symbol(GpuBackend *b, void *lib, const char *dso, const char *name) {
+    void *sym = cosmo_dlsym(lib, name);
+    if (!sym && !b->load_error[0])
+        snprintf(b->load_error, sizeof(b->load_error),
+                 "could not import all symbols from %s: %s", dso, gpu_load_error_text());
+    return sym;
 }
 
 bool gpu_backend_link(GpuBackend *b, const char *dso, const GpuBackendDesc *desc) {
@@ -125,22 +139,11 @@ bool gpu_backend_link(GpuBackend *b, const char *dso, const GpuBackendDesc *desc
     // Required symbols: the backend is unusable without them. get_device_count
     // is required because gpu_backend_probe() relies on it to reject 0-device
     // DSOs (which is what lets AUTO mode fall through to the next backend).
-    bool ok = true;
-    b->backend_init = cosmo_dlsym(lib, desc->init);
-    ok &= (b->backend_init != NULL);
-    b->backend_reg = cosmo_dlsym(lib, desc->reg);
-    ok &= (b->backend_reg != NULL);
-    b->get_device_count = cosmo_dlsym(lib, desc->get_device_count);
-    ok &= (b->get_device_count != NULL);
+    b->backend_init = gpu_required_symbol(b, lib, dso, desc->init);
+    b->backend_reg = gpu_required_symbol(b, lib, dso, desc->reg);
+    b->get_device_count = gpu_required_symbol(b, lib, dso, desc->get_device_count);
 
-    // Optional symbols: degrade gracefully if absent.
-    b->get_device_description =
-        desc->get_device_description ? cosmo_dlsym(lib, desc->get_device_description) : NULL;
-    b->log_set = cosmo_dlsym(lib, "ggml_log_set");
-
-    if (!ok) {
-        snprintf(b->load_error, sizeof(b->load_error),
-                 "could not import all symbols from %s: %s", dso, gpu_load_error_text());
+    if (!b->backend_init || !b->backend_reg || !b->get_device_count) {
         llamafile_info(desc->tag, "%s", b->load_error);
         cosmo_dlclose(lib);
         b->lib_handle = NULL;
@@ -151,6 +154,11 @@ bool gpu_backend_link(GpuBackend *b, const char *dso, const GpuBackendDesc *desc
         b->log_set = NULL;
         return false;
     }
+
+    // Optional symbols: degrade gracefully if absent.
+    b->get_device_description =
+        desc->get_device_description ? cosmo_dlsym(lib, desc->get_device_description) : NULL;
+    b->log_set = cosmo_dlsym(lib, "ggml_log_set");
 
     b->lib_handle = lib;
     snprintf(b->lib_path, sizeof(b->lib_path), "%s", dso);

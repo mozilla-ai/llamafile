@@ -24,7 +24,8 @@
 //   - Cosmopolitan keeps working on that thread and on new ones: thread-local
 //     storage, signal handlers (also while host code runs, and on a thread
 //     that the host library started), fork(), vfork() and posix_spawn();
-//   - llamafile_read() fills memory that the host library allocated.
+//   - llamafile_read() fills memory that the host library allocated;
+//   - gpu_backend_link() names the required symbol that a module lacks.
 //
 // The library it loads is the host's own C library, so it needs no GPU. Where
 // that cannot be loaded (cosmo_dlopen() builds a helper with the system's C
@@ -32,6 +33,7 @@
 // HOST_MODULE_TEST_REQUIRE is set.
 //
 
+#include "llamafile/gpu_backend.h"
 #include "llamafile/llamafile.h"
 
 #include <cosmo.h>
@@ -97,13 +99,22 @@ static void *host_symbol(void *lib, const char *name) {
     return sym && IsWindows() ? cosmo_dltramp(sym) : sym;
 }
 
+static char g_host_libc[PATH_MAX];
+
+static void *open_host_library(const char *path) {
+    void *lib = cosmo_dlopen(path, RTLD_LAZY);
+    if (lib)
+        snprintf(g_host_libc, sizeof(g_host_libc), "%s", path);
+    return lib;
+}
+
 static void *open_host_libc(void) {
     if (IsWindows()) {
         // a bare name is looked up in the current folder there
         const char *root = getenv("SYSTEMROOT");
         char path[PATH_MAX];
         snprintf(path, sizeof(path), "%s/System32/msvcrt.dll", root && *root ? root : "C:/Windows");
-        void *lib = cosmo_dlopen(path, RTLD_LAZY);
+        void *lib = open_host_library(path);
         if (lib)
             return lib;
     }
@@ -117,7 +128,7 @@ static void *open_host_libc(void) {
         "libc.so",
     };
     for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
-        void *lib = cosmo_dlopen(names[i], RTLD_LAZY);
+        void *lib = open_host_library(names[i]);
         if (lib)
             return lib;
     }
@@ -397,6 +408,24 @@ static void test_read_into_host_memory(void *lib) {
     unlink(path);
 }
 
+// gpu_backend_link() rejects a module that lacks a required symbol and names
+// the first one that is missing, also when the lookups after it succeed.
+static void test_link_names_first_missing_symbol(void) {
+    static const GpuBackendDesc desc = {
+        .tag = "test",
+        .name = "Test",
+        .init = "host_module_test_no_such_symbol",
+        .reg = "malloc",
+        .get_device_count = "free",
+    };
+    static GpuBackend b;
+    CHECK(!gpu_backend_link(&b, g_host_libc, &desc), "linked a module that has no %s", desc.init);
+    CHECK(strstr(b.load_error, desc.init) != NULL, "the reason does not name %s: %s", desc.init,
+          b.load_error);
+    CHECK(!b.lib_handle && !b.backend_init && !b.backend_reg && !b.get_device_count,
+          "a rejected module left its pointers behind");
+}
+
 int main(void) {
     void *lib = open_host_libc();
     if (!lib) {
@@ -412,6 +441,7 @@ int main(void) {
     test_signal_on_host_thread(lib);
     test_host_calls(lib);
     test_read_into_host_memory(lib);
+    test_link_names_first_missing_symbol();
 
     if (g_failures) {
         fprintf(stderr, "host_module_test: %d check(s) failed\n", g_failures);
