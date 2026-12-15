@@ -1020,9 +1020,9 @@ uint32_t __get_creation_flags_nt(void) {
 #include <libc/nt/enum/processaccess.h>
 #include <libc/nt/process.h>
 #include <libc/nt/runtime.h>
-#include <libc/nt/synchronization.h>
 #include <libc/proc/proc.h>
 #include <pthread.h>
+#include <signal.h>
 
 // kernel32 exports these, but Cosmopolitan does not import them
 static struct {
@@ -1042,22 +1042,26 @@ static void llamafile_job_init(void) {
 }
 
 // Cosmopolitan's pids are its own numbers on Windows, so the Windows process
-// id comes from the handle Cosmopolitan keeps for the child. For the first
-// instants after a spawn that handle is an event, which the libc's process
-// thread then replaces with the process: GetProcessId() gives 0 for the event,
-// and the second lookup tells whether the handle was replaced, and its value
-// possibly reused, in between.
+// id comes from the libc's entry for the child. When posix_spawn() returns,
+// the execve() of its vfork() child has put the process in hProcess2, and
+// hProcess still holds an event, until the libc's process thread moves the
+// process into hProcess; it does so under the same lock.
 static uint32_t llamafile_job_winpid(int pid) {
-    for (int i = 0; i < 232; ++i) {
-        int64_t handle = __proc_handle(pid);
-        if (!handle)
-            return 0;
-        uint32_t winpid = GetProcessId(handle);
-        if (winpid && handle == __proc_handle(pid))
-            return winpid;
-        SleepEx(i < 32 ? 0 : 1, false);
+    uint32_t winpid = 0;
+    sigset_t all, old;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &old);
+    __proc_lock();
+    for (struct Dll *e = dll_first(__proc.list); e; e = dll_next(__proc.list, e)) {
+        struct Proc *pr = PROC_CONTAINER(e);
+        if (pr->pid == pid) {
+            winpid = GetProcessId(pr->hProcess2 ? pr->hProcess2 : pr->hProcess);
+            break;
+        }
     }
-    return 0;
+    __proc_unlock();
+    pthread_sigmask(SIG_SETMASK, &old, 0);
+    return winpid;
 }
 #endif
 
