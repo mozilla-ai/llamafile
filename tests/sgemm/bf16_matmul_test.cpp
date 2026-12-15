@@ -25,7 +25,7 @@ static float numba(void) { // (-1,1)
     return 1.f / 8388608 * (((unsigned)(lcg >> 32) >> 9) + .5f) * 2 - 1;
 }
 
-static bool test(int m, int n, int k, int nth, bool lenient) {
+static bool test(int m, int n, int k, int nth, ggml_prec prec, bool lenient) {
     ggml_init_params ip = {64 * 1024 * 1024, nullptr, false};
     ggml_context *ctx = ggml_init(ip);
     ggml_tensor *A = ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, k, m);
@@ -38,6 +38,8 @@ static bool test(int m, int n, int k, int nth, bool lenient) {
         b[i] = ggml_bf16_to_fp32(ggml_fp32_to_bf16(numba()));
 
     ggml_tensor *C = ggml_mul_mat(ctx, A, B);
+    if (prec != GGML_PREC_UNDEFINED)
+        ggml_prec_set_acc(C, prec);
     ggml_cgraph *graph = ggml_new_graph(ctx);
     ggml_build_forward_expand(graph, C);
     ggml_cplan plan = ggml_graph_plan(graph, nth, nullptr);
@@ -61,9 +63,9 @@ static bool test(int m, int n, int k, int nth, bool lenient) {
     // the dot product of these random vectors is about sqrt(k)/3. summing
     // in bf16 has an rms error of 1% but large sums can be off by far more
     double scale = sqrt(k) / 3;
-    if (lenient ? !(rms < scale * .03 && worst < scale * .5) : !(worst < 1e-4)) {
-        fprintf(stderr, "error: m=%d n=%d k=%d nth=%d is off by %g (rms %g)\n", m, n, k, nth, worst,
-                rms);
+    if (lenient ? !(rms < scale * .03 && worst < scale * .5) : !(worst < scale * 3e-5)) {
+        fprintf(stderr, "error: m=%d n=%d k=%d nth=%d prec=%d is off by %g (rms %g)\n", m, n, k,
+                nth, prec, worst, rms);
         ok = false;
     }
     ggml_free(ctx);
@@ -84,7 +86,12 @@ int main() {
     ggml_cpu_init();
     for (auto &s : shapes)
         for (int nth : {1, 2, 5})
-            errors += !test(s[0], s[1], s[2], nth, lenient);
+            for (ggml_prec prec :
+                 {GGML_PREC_UNDEFINED, GGML_PREC_BF16, GGML_PREC_F16, GGML_PREC_F32}) {
+                // only these allow the results to be accumulated in bf16
+                bool bf16_ok = prec == GGML_PREC_UNDEFINED || prec == GGML_PREC_BF16;
+                errors += !test(s[0], s[1], s[2], nth, prec, lenient && bf16_ok);
+            }
     if (errors)
         return 1;
     printf("bf16_matmul_test: ok\n");

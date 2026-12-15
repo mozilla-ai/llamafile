@@ -45,9 +45,9 @@
 // Computes C = Aᵀ * B where A is BF16 and both B and C are F32. On CPUs
 // with FEAT_SME_B16B16 we use kernels that have twice the peak throughput
 // but accumulate in BF16, for up to B16_FLUSH steps between additions to
-// F32, which causes a relative error of about 1%. Those may be disabled
-// by putting LLAMAFILE_NO_SME_B16B16=1 in the environment, in which case
-// all sums accumulate in F32.
+// F32, which causes a relative error of about 1%. All sums accumulate in
+// F32 if that's what ggml_prec_set_acc() requested for the operation, or
+// if LLAMAFILE_NO_SME_B16B16=1 is in the environment.
 //
 // Machines like Apple M4+ have one SME unit per cluster that's shared by
 // all its cores. It only goes full speed when several ZA tiles get used.
@@ -382,61 +382,99 @@ bool have_sme() {
     return have;
 }
 
-// checks if we should trade some accuracy for speed
-bool use_b16b16() {
-    static const bool use =
+bool have_b16b16() {
+    static const bool have =
         have_sme() && have_feature("hw.optional.arm.FEAT_SME_B16B16", HWCAP2_SME_B16B16) &&
         !getenv("LLAMAFILE_NO_SME_B16B16");
-    return use;
+    return have;
 }
 
-bool is_supported(const ggml_tensor *dst) {
+enum Kernel {
+    KERNEL_NONE, // operation isn't supported here
+    KERNEL_GEMV, // accumulates in f32 without packing A
+    KERNEL_GEMM, // accumulates in f32
+    KERNEL_GEMM_B16, // accumulates in bf16 which is faster but less accurate
+};
+
+// checks if operation permits its results to be accumulated in bf16
+bool allows_bf16_acc(const ggml_tensor *dst) {
+    ggml_prec prec = ggml_prec_get_acc(dst);
+    return prec == GGML_PREC_UNDEFINED || prec == GGML_PREC_BF16;
+}
+
+// chooses best kernel for the types, precision, and shape of an operation
+//
+// This must only depend on things that don't change between when the graph
+// is planned and when it's computed, since it determines workspace layout.
+Kernel choose_kernel(const ggml_tensor *dst) {
+    if (dst->op != GGML_OP_MUL_MAT || !have_sme())
+        return KERNEL_NONE;
     const ggml_tensor *a = dst->src[0];
     const ggml_tensor *b = dst->src[1];
-    return dst->op == GGML_OP_MUL_MAT && have_sme() && //
-           a->type == GGML_TYPE_BF16 && a->nb[0] == 2 && a->nb[1] % 2 == 0 && //
-           b->type == GGML_TYPE_F32 && b->nb[0] == 4 && b->nb[1] % 4 == 0 && //
-           dst->type == GGML_TYPE_F32 && dst->nb[0] == 4 && dst->nb[1] % 4 == 0 && //
-           a->ne[0] * a->ne[1] * b->ne[1] >= MIN_WORK && //
-           a->ne[2] == 1 && a->ne[3] == 1 && b->ne[2] == 1 && b->ne[3] == 1;
+    if (a->type != GGML_TYPE_BF16 || a->nb[0] != 2 || a->nb[1] % 2 || //
+        b->type != GGML_TYPE_F32 || b->nb[0] != 4 || b->nb[1] % 4 || //
+        dst->type != GGML_TYPE_F32 || dst->nb[0] != 4 || dst->nb[1] % 4)
+        return KERNEL_NONE;
+    if (a->ne[2] != 1 || a->ne[3] != 1 || b->ne[2] != 1 || b->ne[3] != 1)
+        return KERNEL_NONE;
+    if (a->ne[0] * a->ne[1] * b->ne[1] < MIN_WORK)
+        return KERNEL_NONE;
+    if (b->ne[1] <= GEMV_MAX)
+        return KERNEL_GEMV;
+    if (have_b16b16() && allows_bf16_acc(dst))
+        return KERNEL_GEMM_B16;
+    return KERNEL_GEMM;
 }
 
 // bytes needed to pack B
-size_t shared_bytes(const ggml_tensor *dst) {
-    long n = dst->src[1]->ne[1];
-    if (n <= GEMV_MAX)
-        return 0;
-    if (use_b16b16())
-        return roundup(roundup(n, get_vector_bytes() / 2) * dst->src[0]->ne[0] * 2, ALIGN);
-    long W = get_vector_bytes() / 4;
-    long panels = roundup(n, W) / W;
-    return roundup(panel_size(dst->src[0]->ne[0], W * 2) * 2 * panels, ALIGN);
-}
-
-// bytes needed by each thread
-size_t thread_bytes(const ggml_tensor *dst) {
+size_t shared_bytes(const ggml_tensor *dst, Kernel kernel) {
     long k = dst->src[0]->ne[0];
     long n = dst->src[1]->ne[1];
     long H = get_vector_bytes() / 2;
-    if (n <= GEMV_MAX)
+    long W = H / 2;
+    switch (kernel) {
+    case KERNEL_GEMM:
+        return roundup(panel_size(k, H) * 2 * (roundup(n, W) / W), ALIGN);
+    case KERNEL_GEMM_B16:
+        return roundup(roundup(n, H) * k * 2, ALIGN);
+    default:
+        return 0;
+    }
+}
+
+// bytes needed by each thread
+size_t thread_bytes(const ggml_tensor *dst, Kernel kernel) {
+    long k = dst->src[0]->ne[0];
+    long n = dst->src[1]->ne[1];
+    long H = get_vector_bytes() / 2;
+    switch (kernel) {
+    case KERNEL_GEMV:
         return roundup(roundup(k, H) * n * 2, ALIGN);
-    if (use_b16b16())
+    case KERNEL_GEMM:
+        return roundup(panel_size(k, H) * 2 * 2, ALIGN);
+    case KERNEL_GEMM_B16:
         return roundup(k * H * 2 * 2, ALIGN);
-    return roundup(panel_size(k, H) * 2 * 2, ALIGN);
+    default:
+        return 0;
+    }
+}
+
+size_t total_bytes(const ggml_tensor *dst, Kernel kernel, int nth) {
+    return ALIGN + ALIGN * 2 + shared_bytes(dst, kernel) + thread_bytes(dst, kernel) * nth;
 }
 
 } // namespace
 
 size_t llamafile_mul_mat_sme_needs(const ggml_tensor *dst, int nth) {
-    if (!is_supported(dst))
-        return 0;
-    return ALIGN + ALIGN * 2 + shared_bytes(dst) + thread_bytes(dst) * nth;
+    Kernel kernel = choose_kernel(dst);
+    return kernel == KERNEL_NONE ? 0 : total_bytes(dst, kernel, nth);
 }
 
 bool llamafile_mul_mat_sme(const ggml_compute_params *params, ggml_tensor *dst) {
-    if (!is_supported(dst))
+    Kernel kernel = choose_kernel(dst);
+    if (kernel == KERNEL_NONE)
         return false;
-    if (params->wsize < llamafile_mul_mat_sme_needs(dst, params->nth))
+    if (params->wsize < total_bytes(dst, kernel, params->nth))
         return false;
     const ggml_tensor *a = dst->src[0];
     const ggml_tensor *b = dst->src[1];
@@ -454,22 +492,27 @@ bool llamafile_mul_mat_sme(const ggml_compute_params *params, ggml_tensor *dst) 
     J.next_pack = (long *)w;
     J.next_tile = (long *)(w + ALIGN);
     J.pb = (__bf16 *)(w + ALIGN * 2);
-    J.pa = (__bf16 *)(w + ALIGN * 2 + shared_bytes(dst) + thread_bytes(dst) * params->ith);
+    J.pa = (__bf16 *)(w + ALIGN * 2 + shared_bytes(dst, kernel) +
+                     thread_bytes(dst, kernel) * params->ith);
     if (!params->ith) {
         *J.next_pack = 0;
         *J.next_tile = 0;
     }
     ggml_barrier(params->threadpool);
-    if (J.n <= GEMV_MAX) {
+    switch (kernel) {
+    case KERNEL_GEMV:
         gemv_worker(&J);
-    } else if (use_b16b16()) {
+        break;
+    case KERNEL_GEMM_B16:
         pack_worker_b16(&J);
         ggml_barrier(params->threadpool);
         gemm_worker_b16(&J);
-    } else {
+        break;
+    default:
         pack_worker(&J);
         ggml_barrier(params->threadpool);
         gemm_worker(&J);
+        break;
     }
     return true;
 }
