@@ -130,7 +130,7 @@ Cosmopolitan libc has specific behaviors with condition variables and signals th
 | `common_log.cpp.patch` | Adds `#include <csignal>`; blocks `SIGINT`/`SIGTERM` on logger thread via `pthread_sigmask` to prevent `EINTR` exceptions; replaces the untimed `cv.wait()` calls with `wait_for(30s)` loops (the worker's `cv_new` wait, plus the queue-full `cv_full` waits in `add()` and in `add_json()`, new upstream in b11100) to work around XNU futex timeout bug (~72 minute expiry). The `add*()` waits run on the logging caller's thread, so the signal mask does not cover them |
 | `tools_server_server-models.cpp.patch` | Adds `#include <csignal>`; blocks signals via `pthread_sigmask` on `server_monitor`'s thread (b11100 replaced the per-model `stopping_thread` this used to cover with one monitor thread watching every child); replaces untimed `cv.wait()` with `wait_for(30s)` loops on every model-lifecycle wait (the reload-drain wait, `unload_all`, the `is_reloading` guard in `load`, and the generic `wait()` predicate helper) to work around the XNU futex timeout bug |
 | `tools_server_server-models-sched.cpp.patch` | Same `wait_for(30s)` treatment for the two waits in `server_models_sched::make_room()` (the memory-measurement wait and the LRU-unload wait). v0.8.0 moved the LRU eviction out of `server_models::unload_lru()` into this new scheduler |
-| `tools_server_server-queue.cpp.patch` | Adds missing includes (`<cerrno>`, `<system_error>`, `<csignal>`); blocks `SIGINT`/`SIGTERM` on queue thread (the `yield_to_queue` worker thread is spawned after this, so it inherits the mask); replaces `wait()` with `wait_for(30s)` loops in five locations (`wait_until_no_sleep`, main loop, `recv`, plus `worker_loop` and `yield_to_queue`, both new upstream in b10441); runs `yield_to_queue()` inline when a GPU backend is loaded (see "GPU decode must stay on the main thread" below) |
+| `tools_server_server-queue.cpp.patch` | Adds missing includes (`<cerrno>`, `<system_error>`, `<csignal>`); blocks `SIGINT`/`SIGTERM` on queue thread (the `yield_to_queue` worker thread is spawned after this, so it inherits the mask); replaces `wait()` with `wait_for(30s)` loops in five locations (`wait_until_no_sleep`, main loop, `recv`, plus `worker_loop` and `yield_to_queue`, both new upstream in b10441) |
 | `tools_server_server-stream.cpp.patch` | Adds `#include <csignal>`; blocks signals on the stream-session GC thread via `pthread_sigmask`. Without it, Ctrl+C on `llama-server` aborts with *"libc++abi: terminating due to uncaught exception ... condition_variable timed_wait failed: Interrupted system call"* instead of shutting down: `SIGINT` is delivered to that thread while it sits in `gc_wake_cv.wait_for(60s)`, `pthread_cond_timedwait()` returns `EINTR`, and libcxx rethrows it as `std::system_error` that nothing catches. This thread was the last one in the server with a condition-variable wait and no signal mask (the log worker, task queue, model-stopping thread and httplib pool were already covered). Pre-existing, not introduced by b10441; combined TUI mode is unaffected |
 | `vendor_cpp-httplib_httplib.cpp.patch` | Fixes httplib thread pool with `wait_for()` instead of `wait()` for XNU futex compatibility; passes the full `sockaddr_un` for a pathname Unix socket, since Cosmopolitan's `bind()`/`connect()` reject addresses shorter than `struct sockaddr` and a `--host` socket path under 14 bytes failed with `EINVAL`; also see HTTPS / TLS Support below |
 
@@ -223,42 +223,6 @@ These patches integrate llamafile's file handling APIs for loading models from b
 | `tools_server_server.cpp.patch` | Makes `server_main()` the real entry point (upstream's `llama_server(argc, argv)` becomes a thin wrapper around it) and adds `on_ready`/`on_shutdown_available` callbacks for combined TUI+server mode. v0.8.0 (#31113) split the server into `server_run_router()` / `server_run_instance()` / `server_run()`; the callbacks (and `argv`, for `--rpc` detection) now travel in upstream's `server_run_opts`, and `on_ready`, `on_shutdown_available`, and the sandbox all live in `server_run_instance()` (the router stays unsandboxed, as before). The sandbox is also skipped under `--connect` (new in v0.8.0), which spawns `llama-connect` after the lock and would otherwise fail to start; adds Metal/GPU backend trigger before `common_init()`; installs the sandbox (`llamafile_sandbox_server()`, issue #930) — the mechanism lives in `llamafile/sandbox.c`; the patch fills a `llamafile_sandbox_spec` with the on-disk paths the loader opens after the lock (model, mmproj, media dir, LoRA, draft model, control vectors, public path as read; slot-save and prompt cache as read-write), detects outbound-needing features (`--rpc` via argv/env, MCP proxy, server tools) to relax `anet`→`inet`, passes `FLAG_confine_reads` for opt-in unveil(), binds the listening sockets first (`ctx_http.bind_socket()`, so a `--host /path.sock` Unix socket exists before `anet` forbids creating one, issue #971), quiesces the log worker (`common_log_pause`/`resume`, so no thread escapes the per-thread filter) around the call, before the HTTP listener spawns and before model load, and skips it in combined/GPU modes; adds Cosmopolitan-specific standalone `main()` with `cosmo_args`, verbose flag handling, `--unsecure` consumption (`llamafile_consume_flag`), and GPU pre-initialization; handles `LLAMAFILE_TUI` exit to avoid Metal cleanup crashes; adds `llamafile_server_decide()`, which answers one `POST /v1/systemone` request in-process with no HTTP listener, for `llamafile --cli` with a decision model (`llamafile/decision.cpp`): it reuses `server_prepare_params()`, `server_context`, `server_routes` and `ex_wrapper()` so the answers and errors are the server's, runs `start_loop()` on the calling thread and the handler on a second one, which first waits for the loop to answer a metrics task before calling the handler and then `terminate()` (`start_loop()` sets its running flag on entry without the queue lock, so a `terminate()` that came first, for a request rejected before any task is queued, would be lost and race with it). It returns the HTTP status, or -1 for parameters the server rejects and -2 for a model that fails to load |
 | `tools_server_server.cpp.patch` (startup order) | v1.1.1 (#32398) starts the HTTP server *before* resolving `-hf`/`--model-url` downloads, so `/health` answers during the download. That would spawn the HTTP thread pool before the sandbox, whose per-thread filter must be installed while the process is single-threaded, and the download needs outbound network that `anet` forbids. Under `COSMOCC` the early `ctx_http.start()` is compiled out and the server starts after the model is resolved and the sandbox installed (resolve → sandbox → start), as in v0.8.0: no `/health` during an `-hf` download |
 | `tools_server_server-http.h.patch` / `tools_server_server-http.cpp.patch` | Splits the bind out of `server_http_context::start()` into `bind_socket()`, which `start()` calls if it hasn't run yet, so the server can bind before installing the sandbox (issue #971). Since v0.8.0 `start()` binds every listener (one per `--host`) before spawning the HTTP thread pool, and `bind_socket()` does exactly that first part |
-
-**GPU decode must stay on the main thread** (`tools_server_server-queue.cpp.patch`).
-b10441 moved `llama_decode()` off the main thread: `update_slots()` now hands
-each batch to `queue_tasks.yield_to_queue()`, which runs it on a worker thread
-created in `start_loop()`. With cosmocc 4.0.2 that was fatal for every GPU
-backend on Linux, because they are host ELFs loaded with `cosmo_dlopen()` and
-their libc reaches thread-local state through `%fs`, where a thread made by
-Cosmopolitan held Cosmopolitan's own block and no glibc TCB. ggml core calls
-the raw DSO pointers of the `ggml_backend_i` vtable, so the first CUDA decode
-on the worker landed in host `pthread_getspecific`, which read `%fs:0x10` as
-the TCB self-pointer, got `0`, and segfaulted at `0x328` (L40S: deterministic,
-any model size, `dmesg` showed `segfault at 328 ... in libc.so.6`).
-
-cosmocc 5.1.0 leaves `%fs` to the host once a module is loaded and creates
-later threads through the host's `pthread_create()`; llamafile loads its GPU
-module from `main()` before it starts any thread. Measured on an L40S (CUDA
-server under gdb, after one decode):
-
-| thread | `fs_base` | `gs_base` | block at `%fs` |
-|--------|-----------|-----------|----------------|
-| main, before the module is loaded | `0x7ffff7ff8bc0` | `0` | Cosmopolitan's |
-| main, after the load | `0x7ffff7d08740` | `0` | glibc TCB |
-| started by llamafile after the load (all 35) | `0x7fff...6c0` | `0` | glibc TCB |
-| started by the driver (`cuda-EvtHandlr`) | `0x7fffdc4a26c0` | `0` | glibc TCB |
-
-That removes the cause of the crash on Linux x86-64. Decode on the worker has
-not been run there or on the other systems and backends since, so the patch is
-unchanged.
-
-The patch runs the work inline on the calling thread whenever
-`llamafile_has_gpu()` — restoring exactly where decode ran before b10441.
-CPU-only runs keep upstream's worker. The cost is narrow: the yield wraps a
-single `llama_decode(batch_view)`, and only `SERVER_TASK_TYPE_METRICS` is
-serviced during it, so the sole effect is that `/metrics` and `/slots` wait for
-the in-flight batch (~29 ms while generating; up to a few seconds for a full
-prompt batch). This will recur whenever upstream moves work onto a new thread.
 
 **Bitmap hashing needs `vendor/hash`** (added to `BUILD.mk`, not a patch).
 b11100 made `mtmd-helper.cpp` derive a bitmap's ID from `hash_sha256_hex()` in
