@@ -72,14 +72,19 @@ then runs the helper program which longjmp()'s back into Cosmopolitan.
 The executable program is now in a weird hybrid state where two separate
 C libraries exist which have different ABIs. For example, thread local
 storage works differently on each operating system, and programs will
-crash if the TLS register doesn't point to the appropriate memory. The
-way Cosmopolitan Libc solves that on AMD is by using SSE to recompile
-the executable at runtime to change `%fs` register accesses into `%gs`
-which takes a millisecond. On ARM, Cosmo uses the `x28` register for TLS
-which can be made safe by passing the `-ffixed-x28` flag when compiling
-GPU modules. Lastly, llamafile uses the `__ms_abi__` attribute so that
-function pointers passed between the application and GPU modules conform
-to the Windows calling convention. Amazingly enough, every compiler we
+crash if the TLS register doesn't point to the appropriate memory. On
+AMD, code built by cosmocc does not read that register itself: it asks
+small routines of Cosmopolitan Libc for its thread block. Until a
+library is loaded they answer from `%fs`. Once `cosmo_dlopen()` has
+loaded one, `%fs` belongs to the platform C library, the routines look
+the block up in a slot of the platform's own thread-local storage, and a
+thread that the platform or a driver started gets a block of its own the
+first time it runs our code. On ARM, Cosmo uses the `x28` register for
+TLS which can be made safe by passing the `-ffixed-x28` flag when
+compiling GPU modules. Lastly, llamafile uses the `__ms_abi__` attribute
+so that function pointers passed between the application and GPU modules
+conform to the Windows calling convention. Amazingly enough, every
+compiler we
 tested, including nvcc on Linux and even Objective-C on MacOS, all
 support compiling WIN32 style functions, thus ensuring your llamafile
 will be able to talk to Windows drivers, when it's run on Windows,

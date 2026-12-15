@@ -227,25 +227,32 @@ These patches integrate llamafile's file handling APIs for loading models from b
 **GPU decode must stay on the main thread** (`tools_server_server-queue.cpp.patch`).
 b10441 moved `llama_decode()` off the main thread: `update_slots()` now hands
 each batch to `queue_tasks.yield_to_queue()`, which runs it on a worker thread
-created in `start_loop()`. Under Cosmopolitan that is fatal for every GPU
-backend, because they are host ELFs loaded with `cosmo_dlopen()` and their libc
-reaches thread-local state through `%fs`:
+created in `start_loop()`. With cosmocc 4.0.2 that was fatal for every GPU
+backend on Linux, because they are host ELFs loaded with `cosmo_dlopen()` and
+their libc reaches thread-local state through `%fs`, where a thread made by
+Cosmopolitan held Cosmopolitan's own block and no glibc TCB. ggml core calls
+the raw DSO pointers of the `ggml_backend_i` vtable, so the first CUDA decode
+on the worker landed in host `pthread_getspecific`, which read `%fs:0x10` as
+the TCB self-pointer, got `0`, and segfaulted at `0x328` (L40S: deterministic,
+any model size, `dmesg` showed `segfault at 328 ... in libc.so.6`).
 
-| thread | `fs_base` | `gs_base` | `*(fs+0x10)` (glibc TCB `self`) |
-|--------|-----------|-----------|-------------------------------|
-| main (created by the host) | `0x7ffff7e54740` | `0x7ffff7ff8000` | valid, points to itself |
-| cosmo-spawned worker | `0x7fffe83ca880` | *same as fs* | `0` |
+cosmocc 5.1.0 leaves `%fs` to the host once a module is loaded and creates
+later threads through the host's `pthread_create()`; llamafile loads its GPU
+module from `main()` before it starts any thread. Measured on an L40S (CUDA
+server under gdb, after one decode):
 
-Cosmo gives its own threads cosmo TLS in **both** `%fs` and `%gs`; there is no
-glibc TCB. `cosmo_dlopen`'s `foreign_tramp` does swap in a host TLS block
-(`__foreign`, set up once via `cosmo_once`), but only for pointers obtained
-through `cosmo_dlsym` — ggml's `ggml_backend_i` vtable holds raw DSO pointers
-that ggml core calls directly. So the first CUDA decode on the worker lands in
-host `pthread_getspecific`, which reads `%fs:0x10` as the TCB self-pointer, gets
-`0`, and segfaults at `0x328` (verified on an L40S: deterministic, any model
-size, `dmesg` shows `segfault at 328 ... in libc.so.6`).
+| thread | `fs_base` | `gs_base` | block at `%fs` |
+|--------|-----------|-----------|----------------|
+| main, before the module is loaded | `0x7ffff7ff8bc0` | `0` | Cosmopolitan's |
+| main, after the load | `0x7ffff7d08740` | `0` | glibc TCB |
+| started by llamafile after the load (all 35) | `0x7fff...6c0` | `0` | glibc TCB |
+| started by the driver (`cuda-EvtHandlr`) | `0x7fffdc4a26c0` | `0` | glibc TCB |
 
-The patch therefore runs the work inline on the calling thread whenever
+That removes the cause of the crash on Linux x86-64. Decode on the worker has
+not been run there or on the other systems and backends since, so the patch is
+unchanged.
+
+The patch runs the work inline on the calling thread whenever
 `llamafile_has_gpu()` — restoring exactly where decode ran before b10441.
 CPU-only runs keep upstream's worker. The cost is narrow: the yield wraps a
 single `llama_decode(batch_view)`, and only `SERVER_TASK_TYPE_METRICS` is
