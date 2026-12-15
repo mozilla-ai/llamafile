@@ -105,22 +105,44 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
      int in_fd  = in[1];
      int out_fd = out_pipe[0];
      size_t written = 0;
-@@ -649,6 +714,9 @@ static subprocess_job_result run_job(
+@@ -607,6 +672,17 @@ static subprocess_job_result run_job(
+     bool exited = false;
+     bool killed = false;
+     int status = 0;
++#if defined(__COSMOPOLITAN__)
++    // on Windows the job ends the command and what it started. kill() is left for a child without a
++    // job that has not been waited for: after that its pid names no process of ours, and kill()
++    // would end whatever Windows process has that number
++    auto nt_kill = [&] {
++        if (!IsWindows() || (!nt_job.h && !exited)) {
++            kill(-pid, SIGKILL);
++        }
++        llamafile_job_kill(nt_job.h);
++    };
++#endif
+ 
+     for (;;) {
+         pollfd fds[2] = {
+@@ -648,7 +724,11 @@ static subprocess_job_result run_job(
+         // the command exits or is ended: what it left running dies with it
          if (!killed && (exited || res.timed_out || stopped || (should_stop && should_stop()))) {
              killed = true;
-             kill(-pid, SIGKILL);
 +#if defined(__COSMOPOLITAN__)
-+            llamafile_job_kill(nt_job.h);
++            nt_kill();
++#else
+             kill(-pid, SIGKILL);
 +#endif
              drain_end = now + std::chrono::milliseconds(SERVER_TOOL_SUBPROCESS_DRAIN_MS);
          }
          if ((exited && out_fd < 0) || now >= drain_end) {
-@@ -664,9 +732,22 @@ static subprocess_job_result run_job(
+@@ -663,10 +743,24 @@ static subprocess_job_result run_job(
+         close(out_fd);
      }
      if (!exited) {
-         kill(-pid, SIGKILL);
 +#if defined(__COSMOPOLITAN__)
-+        llamafile_job_kill(nt_job.h);
++        nt_kill();
++#else
+         kill(-pid, SIGKILL);
 +#endif
          waitpid(pid, &status, 0);
      }
@@ -138,7 +160,7 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
      res.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
      return res;
  }
-@@ -2124,6 +2205,13 @@ struct server_tool_exec_shell_command : server_tool {
+@@ -2124,6 +2218,13 @@ struct server_tool_exec_shell_command : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"sh", "-c", command}
              : std::vector<std::string>{"cmd", "/d", "/s", "/c", "\"" + command + "\""};
@@ -152,7 +174,7 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
  #else
          std::vector<std::string> args = {"sh", "-c", command};
  #endif
-@@ -2721,6 +2809,12 @@ struct server_tool_get_info : server_tool {
+@@ -2721,6 +2822,12 @@ struct server_tool_get_info : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"uname", "-a"}
              : std::vector<std::string>{"cmd", "/c", "ver"};
