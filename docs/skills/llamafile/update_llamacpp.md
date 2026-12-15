@@ -64,10 +64,10 @@ make reset-repo   # drops applied patches, resets all submodules
 
 `reset-repo` and `setup` use **bare** `make` — both are exempt from the cosmocc
 version check, and `setup` must run bare on a fresh clone since it downloads
-cosmocc (every *other* target uses `.cosmocc/4.0.2/bin/make`). `reset-repo` is
+cosmocc (every *other* target uses `.cosmocc/5.1.0/bin/gmake`). `reset-repo` is
 destructive (it `rm -rf`s each submodule dir before restoring it), so a
 permission-gated environment may prompt or block it; if bare `make` is blocked,
-the equivalent `.cosmocc/4.0.2/bin/make reset-repo` usually goes through.
+the equivalent `.cosmocc/5.1.0/bin/gmake reset-repo` usually goes through.
 
 ### Step 1 — Bump the submodule
 
@@ -165,7 +165,7 @@ Make the submodule build and work against the new upstream, editing files
   don't yet apply), replicate those steps or the build fails on a missing
   `BUILD.mk`/`license.cpp`. Also: a full build needs **all** submodules
   initialized (`reset-repo` deinits them all); to prove *just* llama.cpp,
-  `.cosmocc/4.0.2/bin/make o/$(MODE)/llama.cpp`.
+  `.cosmocc/5.1.0/bin/gmake o/$(MODE)/llama.cpp`.
 
 Reconcile with the pre-built tools — don't hand-roll `git apply` loops. After
 the bump the tree is pristine upstream with **none** of llamafile's changes;
@@ -358,7 +358,7 @@ to surface during your testing:
   tests on at least one platform: deselecting them hid this one on macOS. To
   get a backtrace on macOS, launch under lldb (attaching fails):
   `lldb -- ~/.ape-1.10 <abs path to APE> <args>`, then symbolize the frames
-  with `.cosmocc/4.0.2/bin/aarch64-linux-cosmo-addr2line -f -C -e
+  with `.cosmocc/5.1.0/bin/aarch64-linux-cosmo-addr2line -f -C -e
   o//llamafile/llamafile.aarch64.elf` (return addresses minus 4).
 - **cpp-httplib vs the vendored Mbed TLS** (2.x fork, no `MBEDTLS_THREADING_C`):
   new httplib versions add compile-time checks against it (v1.1.1: the

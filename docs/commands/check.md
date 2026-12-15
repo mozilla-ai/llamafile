@@ -7,5 +7,5 @@ description: Run llamafile unit tests
 Run the unit test suite using the Cosmopolitan toolchain.
 
 ```bash
-.cosmocc/4.0.2/bin/make check
+.cosmocc/5.1.0/bin/gmake check
 ```

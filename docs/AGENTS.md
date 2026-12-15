@@ -14,13 +14,13 @@ make setup
 
 # Build (always use cosmocc make, not system make)
 # Adapt `nproc` to the OS where you are building, (e.g. `sysctl -n hw.physicalcpu` on mac)
-.cosmocc/4.0.2/bin/make -j $(nproc)
+.cosmocc/5.1.0/bin/gmake -j $(nproc)
 
 # Run tests
-.cosmocc/4.0.2/bin/make check
+.cosmocc/5.1.0/bin/gmake check
 
 # Clean build outputs
-.cosmocc/4.0.2/bin/make clean
+.cosmocc/5.1.0/bin/gmake clean
 
 # Reset all submodules (warning: removes local changes)
 make reset-repo
@@ -39,7 +39,7 @@ make reset-repo
 
 ## Important Notes
 
-- Always use `.cosmocc/4.0.2/bin/make`, not system make
+- Always use `.cosmocc/5.1.0/bin/gmake`, not system make
 - Run `make setup` after cloning or updating submodules
 - Submodule changes require patch files (see skill for workflow)
 
