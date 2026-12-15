@@ -198,6 +198,15 @@ def run_agentfile(prompt: str, tools: str, tmp_path: Path, extra=(), cwd=None,
     return AgentRun(proc, tool_calls, tool_results)
 
 
+def cosmo_path(path) -> str:
+    """`path` as agentfile prints it: on Windows, Cosmopolitan names
+    C:\\dir\\file /C/dir/file."""
+    path = str(path)
+    if os.name == "nt" and re.match(r"[A-Za-z]:[\\/]", path):
+        return "/" + path[0] + path[2:].replace("\\", "/")
+    return path
+
+
 def _dump(run: AgentRun) -> str:
     return (f"\nexit={run.proc.returncode}\n--- stdout\n{run.proc.stdout}"
             f"\n--- stderr\n{run.proc.stderr}\n--- tool results\n"
@@ -530,7 +539,7 @@ def test_unwritable_record_path_fails_before_load(tmp_path, flag):
     run = run_agentfile("hi", "read_only", tmp_path, extra=[flag, path],
                         model=str(tmp_path / "missing.gguf"))
     assert run.proc.returncode == 3, _dump(run)
-    assert f"{flag}: cannot open {path}" in run.proc.stderr, _dump(run)
+    assert f"{flag}: cannot open {cosmo_path(path)}" in run.proc.stderr, _dump(run)
     assert "load model" not in run.proc.stderr, _dump(run)
 
 
