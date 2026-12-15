@@ -105,6 +105,23 @@ o/$(MODE)/tests/print_image_test: \
 	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 # ==============================================================================
+# Test: slurp_audio_test (diarization downmix and channel preservation)
+# ==============================================================================
+
+o/$(MODE)/tests/slurp_audio_test.o: private CCFLAGS += -mgcc
+o/$(MODE)/tests/slurp_audio_test.o: tests/slurp_audio_test.cpp whisperfile/slurp.h whisper.cpp/examples/miniaudio.h
+	@mkdir -p $(@D)
+	$(COMPILE.cc) $(WHISPERFILE_INCLUDES) -o $@ $<
+
+o/$(MODE)/tests/slurp_audio_test: \
+		o/$(MODE)/tests/slurp_audio_test.o \
+		o/$(MODE)/whisperfile/slurp.o
+	@mkdir -p $(@D)
+	$(CXX) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+
+o/$(MODE)/tests/slurp_audio_test.runs: whisperfile/jfk.wav
+
+# ==============================================================================
 # Test: fa_helpers_test (issue #975 numerical equivalence)
 # ==============================================================================
 #
@@ -263,4 +280,5 @@ o/$(MODE)/tests: \
 	o/$(MODE)/tests/path_args_test.runs \
 	o/$(MODE)/tests/print_image_test.runs \
 	o/$(MODE)/tests/sandbox_test.runs \
+	o/$(MODE)/tests/slurp_audio_test.runs \
 	o/$(MODE)/tests/transcribefile_smoke.runs

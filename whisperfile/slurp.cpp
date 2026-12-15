@@ -23,7 +23,6 @@
 #include "miniaudio.h"
 
 #include "llamafile/llamafile.h"
-#include <math.h>
 #include <stdio.h>
 
 // Conditional logging macro - respects FLAG_log_disable
@@ -120,8 +119,8 @@ bool slurp_audio_file(const char *fname,
             for (ma_uint64 i = 0; i < got; ++i) {
                 float left = frames[i*2+0];
                 float right = frames[i*2+1];
-                // Mix stereo to mono using RMS for better audio quality
-                pcmf32.push_back(sqrtf((left*left + right*right) / 2));
+                // Preserve the signed waveform when mixing channels for Whisper.
+                pcmf32.push_back((left + right) / 2);
                 pcmf32s[0].push_back(left);
                 pcmf32s[1].push_back(right);
             }
