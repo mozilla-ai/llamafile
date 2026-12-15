@@ -21,8 +21,9 @@ llamafile starts through a small loader program, which it builds on its
 first run and keeps as `.ape-1.10` in `$TMPDIR` (in your home directory
 when `TMPDIR` is not set). Using the GPU needs the loader of this
 release. A llamafile that finds an older one in that place builds the
-new one, puts it there and says so once. Three things can stop it, and
-llamafile then keeps running on the CPU:
+new one, puts it there and says so once. Three things can stop it.
+llamafile then runs on the CPU, or stops with a fatal error when
+`--gpu apple` was given:
 
 - The `cc` command does not work, which is common after a macOS upgrade:
   run `xcode-select --install`.

@@ -382,7 +382,8 @@ static void test_read_into_host_memory(void *lib) {
     CHECK(file != NULL, "llamafile_open_gguf %s: %s", path, strerror(errno));
     if (host && file) {
         if (!kisdangerous(host))
-            fprintf(stderr, "note: the libc accepts the host's memory here\n");
+            fprintf(stderr, "note: the libc accepts the host's memory here, so these reads "
+                            "go through fread() and not through pread()\n");
 
         memset(host, 0, N);
         CHECK(llamafile_seek(file, 4, SEEK_SET), "seek");
@@ -395,6 +396,11 @@ static void test_read_into_host_memory(void *lib) {
         rc = llamafile_read(file, host, 16);
         CHECK(rc == 16, "small read into host memory returned %ld (%s)", rc, strerror(errno));
         CHECK(!memcmp(host, want + 4 + 1000, 16), "small read into host memory: wrong bytes");
+
+        rc = llamafile_read(file, host + 16, 16);
+        CHECK(rc == 16, "next read into host memory returned %ld (%s)", rc, strerror(errno));
+        CHECK(!memcmp(host + 16, want + 4 + 1016, 16),
+              "next read into host memory did not continue where the last one ended");
 
         CHECK(llamafile_seek(file, 4 + N - 10, SEEK_SET), "seek");
         rc = llamafile_read(file, host, 4096);
