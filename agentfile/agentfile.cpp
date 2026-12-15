@@ -59,6 +59,7 @@
 #include "callbacks/progress.h"
 #include "callbacks/session_recorder.h"
 #include "callbacks/trace.h"
+#include "download_progress.h"
 #include "server_tools_adapter.h"
 
 // Last, as in llama-server's server.cpp: cosmo.h defines a defer() macro
@@ -546,7 +547,13 @@ int main(int argc, char **argv) {
         // Downloads what the cache doesn't have yet (in parallel, one thread
         // per file), then points hf_params.model.path at the cached file.
         if (hf_models) {
-            common_models_handler_apply(*hf_models, hf_params);
+            // llama.cpp draws a progress bar when stdout is a terminal; for
+            // a piped answer, the progress goes to stderr.
+            std::optional<agentfile::DownloadProgress> progress;
+            if (verbosity > 0 && !isatty(STDOUT_FILENO))
+                progress.emplace(isatty(STDERR_FILENO));
+            common_models_handler_apply(*hf_models, hf_params,
+                                        progress ? &*progress : nullptr);
             model_path = hf_params.model.path;
         }
         if (verbosity > 1) {
