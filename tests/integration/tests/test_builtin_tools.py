@@ -207,12 +207,14 @@ class TestBuiltinProcessTools:
                 pass  # the server goes away during the call
 
         caller = threading.Thread(target=call, daemon=True)
+        started = False
         try:
             assert LlamafileRunner.wait_for_server(
                 server_port, timeout=timeouts.server_ready, proc=proc
             ), "Server did not become ready"
 
             caller.start()
+            started = True
             running = []
             for _ in range(40):
                 running = _windows_processes(marker)
@@ -238,4 +240,5 @@ class TestBuiltinProcessTools:
                 if proc.poll() is None:
                     proc.terminate()
                     proc.wait()
-                caller.join(timeout=5)
+                if started:
+                    caller.join(timeout=5)
