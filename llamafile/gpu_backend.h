@@ -84,13 +84,16 @@ typedef struct GpuBackend {
     // Resolved on-disk path of the loaded DSO, recorded by gpu_backend_link().
     // The out-of-process probe needs it to tell the child what to dlopen.
     char lib_path[PATH_MAX];
+    // Why the last gpu_backend_link() failed; empty after one that succeeded.
+    char load_error[PATH_MAX + 192];
 } GpuBackend;
 
 // dlopen `dso` and resolve `desc`'s symbols into `b`, recording `desc` as the
 // backend's identity. On any failure (load error or a missing required symbol)
-// it logs on desc->tag, frees what it took, and returns false. Designed to be
-// wrapped by a tiny per-backend llamafile_link_dso_fn thunk so it can be passed
-// to llamafile_try_load_prebuilt_dso().
+// it logs on desc->tag, keeps the reason in b->load_error, frees what it took,
+// and returns false. Designed to be wrapped by a tiny per-backend
+// llamafile_link_dso_fn thunk so it can be passed to
+// llamafile_try_load_prebuilt_dso().
 bool gpu_backend_link(GpuBackend *b, const char *dso, const GpuBackendDesc *desc);
 
 // dlclose the DSO (if any) and zero every pointer in `b` (keeping `desc`).

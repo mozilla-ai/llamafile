@@ -50,6 +50,27 @@ sudo sh -c "echo ':APE:M::MZqFpD::/usr/bin/ape:' >/proc/sys/fs/binfmt_misc/regis
 sudo sh -c "echo ':APE-jart:M::jartsr::/usr/bin/ape:' >/proc/sys/fs/binfmt_misc/register"
 ```
 
+#### Linux error "failed to compile dlopen support, please install the system compiler"
+
+To load a GPU module, llamafile needs a small helper program. It builds
+the helper with the system's C compiler (`cc`) the first time, and keeps
+it in the `.cosmo` directory of `$TMPDIR` (of your home directory when
+`TMPDIR` is not set). A helper built by an earlier release of llamafile
+is not reused, so a system that already ran llamafile on its GPU builds
+a new one after an upgrade.
+
+Without a C compiler the helper cannot be built and no GPU module is
+loaded. llamafile prints the line above and runs on the CPU, or stops
+with a fatal error when a GPU was requested with `--gpu`. To fix it:
+
+- Install a C compiler, for example `sudo apt install gcc`, and start
+  llamafile again.
+- On a system with a read-only root file system, such as SteamOS, start
+  llamafile once inside a container that has a compiler and shares your
+  home directory (distrobox, toolbox). The helper built there is then
+  used outside the container too. This was tested with an Ubuntu 24.04
+  distrobox on SteamOS 3.9.
+
 ### Windows
 As mentioned above, on Windows you may need to rename your llamafile by
 adding `.exe` to the filename.

@@ -322,6 +322,19 @@ static void test_call_helpers_tolerate_null(void) {
     CHECK(gpu_call_device_count((void *)dc_two) == 2);         // and dispatches when set
 }
 
+// A module that cannot be loaded leaves its path and the reason behind, for
+// the error message of an explicit --gpu request.
+static void test_link_records_why_a_module_was_not_loaded(void) {
+    FLAG_verbose = 1;
+    GpuBackend b;
+    memset(&b, 0, sizeof(b));
+    const char *dso = "/gpu_backend_test-no-such-dir/ggml-none.so";
+    CHECK(!gpu_backend_link(&b, dso, &TEST_DESC));
+    CHECK(strstr(b.load_error, dso) != NULL);
+    CHECK(strlen(b.load_error) > strlen(dso));
+    CHECK(is_unlinked(&b));
+}
+
 int main(void) {
     test_probe_accepts_when_devices_present();
     test_probe_rejects_and_unlinks_when_zero_devices();
@@ -335,6 +348,7 @@ int main(void) {
     test_register_skips_null_reg();
     test_register_keeps_cpu_backend_last();
     test_call_helpers_tolerate_null();
+    test_link_records_why_a_module_was_not_loaded();
 
     if (g_failures) {
         fprintf(stderr, "gpu_backend_test: %d/%d checks FAILED\n", g_failures, g_checks);

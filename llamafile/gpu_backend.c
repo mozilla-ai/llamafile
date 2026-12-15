@@ -96,14 +96,29 @@ void gpu_backend_unlink(GpuBackend *b) {
     b->lib_path[0] = '\0';
 }
 
+// The libc's reason for a failed cosmo_dlopen() or cosmo_dlsym(). On Linux and
+// the BSDs it loads modules through a helper program that it compiles with cc
+// on first use, and it reports a helper it could not build or start as an
+// unsupported platform.
+static const char *gpu_load_error_text(void) {
+    const char *err = cosmo_dlerror();
+    if (!err || !*err)
+        return "unknown error";
+    if (!strcmp(err, "dlopen() isn't supported on this platform"))
+        return "the helper program that loads GPU modules is not available; "
+               "it is built with the C compiler (cc) on first use";
+    return err;
+}
+
 bool gpu_backend_link(GpuBackend *b, const char *dso, const GpuBackendDesc *desc) {
     b->desc = desc;
+    b->load_error[0] = '\0';
 
     void *lib = cosmo_dlopen(dso, RTLD_LAZY);
     if (!lib) {
-        char *err = cosmo_dlerror();
-        llamafile_info(desc->tag, "failed to load library %s: %s", dso,
-                       err ? err : "unknown error");
+        snprintf(b->load_error, sizeof(b->load_error), "failed to load library %s: %s", dso,
+                 gpu_load_error_text());
+        llamafile_info(desc->tag, "%s", b->load_error);
         return false;
     }
 
@@ -124,9 +139,9 @@ bool gpu_backend_link(GpuBackend *b, const char *dso, const GpuBackendDesc *desc
     b->log_set = cosmo_dlsym(lib, "ggml_log_set");
 
     if (!ok) {
-        char *err = cosmo_dlerror();
-        llamafile_info(desc->tag, "could not import all symbols from %s: %s", dso,
-                       err ? err : "unknown error");
+        snprintf(b->load_error, sizeof(b->load_error),
+                 "could not import all symbols from %s: %s", dso, gpu_load_error_text());
+        llamafile_info(desc->tag, "%s", b->load_error);
         cosmo_dlclose(lib);
         b->lib_handle = NULL;
         b->backend_init = NULL;
