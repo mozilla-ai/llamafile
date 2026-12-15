@@ -995,6 +995,8 @@ void llamafile_early_gpu_init(char **argv) {
 #include <libc/nt/enum/processaccess.h>
 #include <libc/nt/process.h>
 #include <libc/nt/runtime.h>
+#include <libc/nt/synchronization.h>
+#include <libc/proc/proc.h>
 #include <pthread.h>
 
 // kernel32 exports these, but Cosmopolitan does not import them
@@ -1013,21 +1015,43 @@ static void llamafile_job_init(void) {
     *(void **)&g_job.assign = GetProcAddress(kernel32, "AssignProcessToJobObject");
     *(void **)&g_job.terminate = GetProcAddress(kernel32, "TerminateJobObject");
 }
+
+// Cosmopolitan's pids are its own numbers on Windows, so the Windows process
+// id comes from the handle Cosmopolitan keeps for the child. For the first
+// instants after a spawn that handle is an event, which the libc's process
+// thread then replaces with the process: GetProcessId() gives 0 for the event,
+// and the second lookup tells whether the handle was replaced, and its value
+// possibly reused, in between.
+static uint32_t llamafile_job_winpid(int pid) {
+    for (int i = 0; i < 232; ++i) {
+        int64_t handle = __proc_handle(pid);
+        if (!handle)
+            return 0;
+        uint32_t winpid = GetProcessId(handle);
+        if (winpid && handle == __proc_handle(pid))
+            return winpid;
+        SleepEx(i < 32 ? 0 : 1, false);
+    }
+    return 0;
+}
 #endif
 
 intptr_t llamafile_job_attach(int pid) {
 #ifdef __x86_64__
-    if (!IsWindows() || pid <= 0)
+    if (!IsWindows() || pid <= 0 || pid == getpid())
         return 0;
     pthread_once(&g_job.once, llamafile_job_init);
     if (!g_job.create || !g_job.assign || !g_job.terminate)
         return 0;
+    uint32_t winpid = llamafile_job_winpid(pid);
+    if (!winpid)
+        return 0;
     int64_t job = g_job.create(0, 0);
     if (!job)
         return 0;
-    // the pid is still ours: Cosmopolitan holds the child's handle until it is
+    // the id is still the child's: Cosmopolitan holds its handle until it is
     // waited for, and NT does not reuse the id of a process with open handles
-    int64_t process = OpenProcess(kNtProcessSetQuota | kNtProcessTerminate, false, pid);
+    int64_t process = OpenProcess(kNtProcessSetQuota | kNtProcessTerminate, false, winpid);
     bool ok = process && g_job.assign(job, process);
     if (process)
         CloseHandle(process);
