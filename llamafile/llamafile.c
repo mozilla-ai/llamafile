@@ -1017,6 +1017,7 @@ uint32_t __get_creation_flags_nt(void) {
 
 #ifdef __x86_64__
 #include <libc/nt/dll.h>
+#include <libc/nt/enum/jobobjectinfoclass.h>
 #include <libc/nt/enum/processaccess.h>
 #include <libc/nt/process.h>
 #include <libc/nt/runtime.h>
@@ -1030,7 +1031,28 @@ static struct {
     int64_t(__attribute__((__ms_abi__)) * create)(void *, const void *);
     int32_t(__attribute__((__ms_abi__)) * assign)(int64_t, int64_t);
     int32_t(__attribute__((__ms_abi__)) * terminate)(int64_t, uint32_t);
+    int32_t(__attribute__((__ms_abi__)) * set_info)(int64_t, int, const void *, uint32_t);
 } g_job = {PTHREAD_ONCE_INIT};
+
+// JOBOBJECT_EXTENDED_LIMIT_INFORMATION, which Cosmopolitan does not define
+struct NtJobExtendedLimits {
+    int64_t PerProcessUserTimeLimit;
+    int64_t PerJobUserTimeLimit;
+    uint32_t LimitFlags;
+    uint64_t MinimumWorkingSetSize;
+    uint64_t MaximumWorkingSetSize;
+    uint32_t ActiveProcessLimit;
+    uint64_t Affinity;
+    uint32_t PriorityClass;
+    uint32_t SchedulingClass;
+    uint64_t IoCounters[6];
+    uint64_t ProcessMemoryLimit;
+    uint64_t JobMemoryLimit;
+    uint64_t PeakProcessMemoryUsed;
+    uint64_t PeakJobMemoryUsed;
+};
+_Static_assert(sizeof(struct NtJobExtendedLimits) == 144, "x86-64 layout");
+#define kNtJobObjectLimitKillOnJobClose 0x2000
 
 static void llamafile_job_init(void) {
     int64_t kernel32 = GetModuleHandle("kernel32.dll");
@@ -1039,6 +1061,7 @@ static void llamafile_job_init(void) {
     *(void **)&g_job.create = GetProcAddress(kernel32, "CreateJobObjectW");
     *(void **)&g_job.assign = GetProcAddress(kernel32, "AssignProcessToJobObject");
     *(void **)&g_job.terminate = GetProcAddress(kernel32, "TerminateJobObject");
+    *(void **)&g_job.set_info = GetProcAddress(kernel32, "SetInformationJobObject");
 }
 
 // Cosmopolitan's pids are its own numbers on Windows, so the Windows process
@@ -1078,6 +1101,12 @@ intptr_t llamafile_job_attach(int pid) {
     int64_t job = g_job.create(0, 0);
     if (!job)
         return 0;
+    // Windows ends what is still in the job when its last handle closes, at
+    // the latest when this process exits
+    if (g_job.set_info) {
+        struct NtJobExtendedLimits limits = {.LimitFlags = kNtJobObjectLimitKillOnJobClose};
+        g_job.set_info(job, kNtJobObjectExtendedLimitInformation, &limits, sizeof(limits));
+    }
     // the id is still the child's: Cosmopolitan holds its handle until it is
     // waited for, and NT does not reuse the id of a process with open handles
     int64_t process = OpenProcess(kNtProcessSetQuota | kNtProcessTerminate, false, winpid);
