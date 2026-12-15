@@ -25,6 +25,7 @@
 #include <arm_sme.h>
 #include <cosmo.h>
 #include <cstdint>
+#include <cstdlib>
 #include <libc/dce.h>
 #include <sys/auxv.h>
 #include <unistd.h>
@@ -41,8 +42,12 @@
 //                   BASIC LINEAR ALGEBRA SUBPROGRAMS
 //                BF16 MATRIX MULTIPLICATION FOR ARM SME
 //
-// Computes C = Aᵀ * B where A is BF16 and both B and C are F32. All sums
-// accumulate in F32.
+// Computes C = Aᵀ * B where A is BF16 and both B and C are F32. On CPUs
+// with FEAT_SME_B16B16 we use kernels that have twice the peak throughput
+// but accumulate in BF16, for up to B16_FLUSH steps between additions to
+// F32, which causes a relative error of about 1%. Those may be disabled
+// by putting LLAMAFILE_NO_SME_B16B16=1 in the environment, in which case
+// all sums accumulate in F32.
 //
 // Machines like Apple M4+ have one SME unit per cluster that's shared by
 // all its cores. It only goes full speed when several ZA tiles get used.
@@ -53,6 +58,7 @@ namespace {
 
 #define ALIGN 128
 #define GEMV_MAX 11 // this few columns go faster without packing
+#define B16_FLUSH 128 // lower is more accurate and slower; multiple of 4
 #ifndef MIN_WORK
 #define MIN_WORK (1l << 21) // smaller matmuls aren't worth the overhead
 #endif
@@ -192,6 +198,106 @@ __arm_locally_streaming __arm_new("za") void gemm_worker(const Job *J) {
     }
 }
 
+#pragma GCC push_options
+#pragma GCC target("arch=armv8.2-a+sme2+sme-b16b16+bf16")
+
+// transposes `rows` (up to svcnth) into panel of bf16
+//
+//     P[l*H + i] = A[i*lda + l]
+//
+template <typename T>
+inline void pack_b16(__bf16 *P, const T *A, long lda, long rows,
+                     long k) __arm_streaming __arm_inout("za") {
+    long H = svcnth();
+    for (long l = 0; l < k; l += H) {
+        svzero_za();
+        for (long i = 0; i < rows; ++i)
+            svwrite_hor_za16_bf16_m(0, i, svptrue_b16(), loadbf(A + lda * i + l, k - l));
+        long cols = std::min(H, k - l);
+        for (long c = 0; c < cols; c += 4)
+            svst1(svwhilelt_c16_s64(c * H, cols * H, 4), P + (l + c) * H,
+                  svread_ver_za16_bf16_vg4(0, c));
+    }
+}
+
+// packs B into panels of H columns, converting it to bf16
+__arm_locally_streaming __arm_new("za") void pack_worker_b16(const Job *J) {
+    long H = svcnth();
+    long panels = (J->n + H - 1) / H;
+    for (long p; (p = claim(J->next_pack, 1)) < panels;)
+        pack_b16(J->pb + p * J->k * H, J->B + p * H * J->ldb, J->ldb, std::min(H, J->n - p * H),
+                 J->k);
+}
+
+// computes 2H×H tile
+inline void kernel_b16(const __bf16 *a0, const __bf16 *a1, const __bf16 *b, long k, float *C,
+                       long ldc, long mr, long nr) __arm_streaming __arm_inout("za") {
+    svbool_t pt = svptrue_b16();
+    svbool_t ps = svptrue_b32();
+    svcount_t pn = svptrue_c16();
+    svcount_t pc = svwhilelt_c32_s64(0, mr, 4);
+    svbfloat16_t z = svreinterpret_bf16(svdup_u16(0));
+    long H = svcnth();
+#define STEP(a0v, a1v, bv) \
+    do { \
+        svmopa_za16_bf16_m(0, pt, pt, bv, a0v); \
+        svmopa_za16_bf16_m(1, pt, pt, bv, a1v); \
+    } while (0)
+    for (long start = 0; start < k; start += B16_FLUSH) {
+        long end = std::min(k, start + B16_FLUSH);
+        long l = start;
+        svzero_za();
+        for (; l + 4 <= end; l += 4) {
+            svbfloat16x4_t x0 = svld1_x4(pn, a0 + l * H);
+            svbfloat16x4_t x1 = svld1_x4(pn, a1 + l * H);
+            svbfloat16x4_t y = svld1_x4(pn, b + l * H);
+            STEP(svget4(x0, 0), svget4(x1, 0), svget4(y, 0));
+            STEP(svget4(x0, 1), svget4(x1, 1), svget4(y, 1));
+            STEP(svget4(x0, 2), svget4(x1, 2), svget4(y, 2));
+            STEP(svget4(x0, 3), svget4(x1, 3), svget4(y, 3));
+        }
+        for (; l < end; ++l)
+            STEP(svld1(pt, a0 + l * H), svld1(pt, a1 + l * H), svld1(pt, b + l * H));
+        // interleaving zeros below a bf16 turns it into a f32
+        for (long j = 0; j < nr; ++j) {
+            svbfloat16_t r0 = svread_hor_za16_bf16_m(z, pt, 0, j);
+            svbfloat16_t r1 = svread_hor_za16_bf16_m(z, pt, 1, j);
+            svfloat32_t s0 = svreinterpret_f32(svzip1(z, r0));
+            svfloat32_t s1 = svreinterpret_f32(svzip2(z, r0));
+            svfloat32_t s2 = svreinterpret_f32(svzip1(z, r1));
+            svfloat32_t s3 = svreinterpret_f32(svzip2(z, r1));
+            if (start) {
+                svfloat32x4_t c = svld1_x4(pc, C + ldc * j);
+                s0 = svadd_x(ps, s0, svget4(c, 0));
+                s1 = svadd_x(ps, s1, svget4(c, 1));
+                s2 = svadd_x(ps, s2, svget4(c, 2));
+                s3 = svadd_x(ps, s3, svget4(c, 3));
+            }
+            svst1(pc, C + ldc * j, svcreate4(s0, s1, s2, s3));
+        }
+    }
+#undef STEP
+}
+
+// packs a few rows of A at a time and multiplies them by all of B
+__arm_locally_streaming __arm_new("za") void gemm_worker_b16(const Job *J) {
+    long H = svcnth();
+    long S = J->k * H;
+    for (long i; (i = claim(J->next_tile, 2 * H)) < J->m;) {
+        long mr = std::min(2 * H, J->m - i);
+        __bf16 *a0 = J->pa;
+        __bf16 *a1 = mr > H ? a0 + S : a0;
+        pack_b16(a0, J->A + J->lda * i, J->lda, std::min(H, mr), J->k);
+        if (mr > H)
+            pack_b16(a1, J->A + J->lda * (i + H), J->lda, mr - H, J->k);
+        for (long j = 0; j < J->n; j += H)
+            kernel_b16(a0, a1, J->pb + j * J->k, J->k, J->C + J->ldc * j + i, J->ldc, mr,
+                       std::min(H, J->n - j));
+    }
+}
+
+#pragma GCC pop_options
+
 // computes dot product of `R` rows with a vector
 template <int R>
 inline void dots(const __bf16 *A, long lda, const __bf16 *x, long k,
@@ -276,6 +382,14 @@ bool have_sme() {
     return have;
 }
 
+// checks if we should trade some accuracy for speed
+bool use_b16b16() {
+    static const bool use =
+        have_sme() && have_feature("hw.optional.arm.FEAT_SME_B16B16", HWCAP2_SME_B16B16) &&
+        !getenv("LLAMAFILE_NO_SME_B16B16");
+    return use;
+}
+
 bool is_supported(const ggml_tensor *dst) {
     const ggml_tensor *a = dst->src[0];
     const ggml_tensor *b = dst->src[1];
@@ -292,6 +406,8 @@ size_t shared_bytes(const ggml_tensor *dst) {
     long n = dst->src[1]->ne[1];
     if (n <= GEMV_MAX)
         return 0;
+    if (use_b16b16())
+        return roundup(roundup(n, get_vector_bytes() / 2) * dst->src[0]->ne[0] * 2, ALIGN);
     long W = get_vector_bytes() / 4;
     long panels = roundup(n, W) / W;
     return roundup(panel_size(dst->src[0]->ne[0], W * 2) * 2 * panels, ALIGN);
@@ -304,6 +420,8 @@ size_t thread_bytes(const ggml_tensor *dst) {
     long H = get_vector_bytes() / 2;
     if (n <= GEMV_MAX)
         return roundup(roundup(k, H) * n * 2, ALIGN);
+    if (use_b16b16())
+        return roundup(k * H * 2 * 2, ALIGN);
     return roundup(panel_size(k, H) * 2 * 2, ALIGN);
 }
 
@@ -344,6 +462,10 @@ bool llamafile_mul_mat_sme(const ggml_compute_params *params, ggml_tensor *dst) 
     ggml_barrier(params->threadpool);
     if (J.n <= GEMV_MAX) {
         gemv_worker(&J);
+    } else if (use_b16b16()) {
+        pack_worker_b16(&J);
+        ggml_barrier(params->threadpool);
+        gemm_worker_b16(&J);
     } else {
         pack_worker(&J);
         ggml_barrier(params->threadpool);

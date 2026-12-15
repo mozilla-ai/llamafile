@@ -5,7 +5,9 @@
 // matrix shapes that exercise the edges of the kernels.
 //
 // On CPUs with ARM SME2 this covers llamafile/tinyblas_cpu_sme.cpp. On
-// others it covers whichever kernel is used instead.
+// others it covers whichever kernel is used instead. The tolerance is
+// lenient since some CPUs sum in bf16. The build runs this a second time
+// with LLAMAFILE_NO_SME_B16B16=1 which makes the tolerance strict.
 
 #include "ggml-cpu.h"
 #include "ggml.h"
@@ -23,7 +25,7 @@ static float numba(void) { // (-1,1)
     return 1.f / 8388608 * (((unsigned)(lcg >> 32) >> 9) + .5f) * 2 - 1;
 }
 
-static bool test(int m, int n, int k, int nth) {
+static bool test(int m, int n, int k, int nth, bool lenient) {
     ggml_init_params ip = {64 * 1024 * 1024, nullptr, false};
     ggml_context *ctx = ggml_init(ip);
     ggml_tensor *A = ggml_new_tensor_2d(ctx, GGML_TYPE_BF16, k, m);
@@ -43,7 +45,7 @@ static bool test(int m, int n, int k, int nth) {
     plan.work_data = work.data();
     bool ok = ggml_graph_compute(graph, &plan) == GGML_STATUS_SUCCESS;
 
-    double worst = 0;
+    double worst = 0, sum = 0;
     const float *c = (const float *)C->data;
     for (int j = 0; j < n; ++j)
         for (int i = 0; i < m; ++i) {
@@ -53,9 +55,15 @@ static bool test(int m, int n, int k, int nth) {
             double e = fabs(d - c[(long)m * j + i]);
             if (!(e <= worst)) // propagates nan
                 worst = e;
+            sum += e * e;
         }
-    if (!(worst < 1e-4)) {
-        fprintf(stderr, "error: m=%d n=%d k=%d nth=%d is off by %g\n", m, n, k, nth, worst);
+    double rms = sqrt(sum / ((double)m * n));
+    // the dot product of these random vectors is about sqrt(k)/3. summing
+    // in bf16 has an rms error of 1% but large sums can be off by far more
+    double scale = sqrt(k) / 3;
+    if (lenient ? !(rms < scale * .03 && worst < scale * .5) : !(worst < 1e-4)) {
+        fprintf(stderr, "error: m=%d n=%d k=%d nth=%d is off by %g (rms %g)\n", m, n, k, nth, worst,
+                rms);
         ok = false;
     }
     ggml_free(ctx);
@@ -63,6 +71,7 @@ static bool test(int m, int n, int k, int nth) {
 }
 
 int main() {
+    bool lenient = !getenv("LLAMAFILE_NO_SME_B16B16");
     static const int shapes[][3] = {
         // {m, n, k}
         {1, 1, 1},       {5, 3, 64},    {31, 33, 5},    {33, 31, 31},   {100, 3, 129},
@@ -75,7 +84,7 @@ int main() {
     ggml_cpu_init();
     for (auto &s : shapes)
         for (int nth : {1, 2, 5})
-            errors += !test(s[0], s[1], s[2], nth);
+            errors += !test(s[0], s[1], s[2], nth, lenient);
     if (errors)
         return 1;
     printf("bf16_matmul_test: ok\n");

@@ -126,6 +126,11 @@ o/$(MODE)/tests/sgemm/bf16_matmul_test: \
 	@mkdir -p $(@D)
 	$(CXX) $(LDFLAGS) -fopenmp -o $@ $^ $(LDLIBS)
 
+# runs the test again with kernels that only accumulate in f32
+o/$(MODE)/tests/sgemm/bf16_matmul_test.f32.runs: o/$(MODE)/tests/sgemm/bf16_matmul_test
+	LLAMAFILE_NO_SME_B16B16=1 $<
+	@touch $@
+
 # ==============================================================================
 # Phony target to build all sgemm tests
 # ==============================================================================
