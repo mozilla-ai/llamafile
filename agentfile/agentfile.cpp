@@ -33,12 +33,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <unistd.h>
 #include <vector>
 
 #include "llama.h"
+#include "arg.h"
 #include "chat.h"
 #include "common.h"
 #include "log.h"
@@ -140,10 +142,25 @@ void print_usage(const char *prog, const std::string &searxng_url) {
             "\n"
             "Usage:\n"
             "  %s -m MODEL.gguf -p \"prompt\" [options]\n"
+            "  %s -hf USER/MODEL[:QUANT] -p \"prompt\" [options]\n"
             "  echo \"prompt\" | %s -m MODEL.gguf [options]\n"
             "\n"
             "Options:\n"
-            "  -m PATH              Path to a GGUF model file (required)\n"
+            "  -m PATH              Path to a GGUF model file\n"
+            "  -hf, --hf-repo USER/MODEL[:QUANT]\n"
+            "                       Hugging Face repository to take the model\n"
+            "                       from: downloaded once, then loaded from the\n"
+            "                       Hugging Face cache. QUANT picks the file\n"
+            "                       (default: Q4_K_M, else Q8_0, else the first\n"
+            "                       GGUF). One of -m and -hf is required; the\n"
+            "                       later one wins\n"
+            "  -hff, --hf-file FILE The file in the -hf repository to use\n"
+            "                       (instead of QUANT)\n"
+            "  -hft, --hf-token TOKEN\n"
+            "                       Hugging Face access token, for gated and\n"
+            "                       private repositories (default: $HF_TOKEN)\n"
+            "  --offline            Take -hf models from the cache only, never\n"
+            "                       the network. --no-offline undoes it\n"
             "  -p TEXT              User prompt (read from stdin if omitted\n"
             "                       and stdin is not a terminal)\n"
             "  -c, --ctx-size N     Context window in tokens (default: %d), never\n"
@@ -182,7 +199,7 @@ void print_usage(const char *prog, const std::string &searxng_url) {
             "                       metadata, GPU setup)\n"
             "  -h                   Show this help\n"
             "\n",
-            prog, prog, kDefaultCtx);
+            prog, prog, prog, kDefaultCtx);
     print_tools_help(searxng_url);
     fprintf(stderr,
             "\n"
@@ -232,6 +249,10 @@ int main(int argc, char **argv) {
 #endif
 
     std::string model_path;
+    std::string hf_repo;
+    std::string hf_file;
+    std::string hf_token;
+    bool offline = false;
     std::string prompt;
     std::string instructions =
         "You are a helpful assistant. Answer concisely.";
@@ -247,6 +268,7 @@ int main(int argc, char **argv) {
     std::string searxng_url;
     std::string tools_runtime;
     if (const char *env = std::getenv("SEARXNG_URL")) searxng_url = env;
+    if (const char *env = std::getenv("HF_TOKEN")) hf_token = env;
 
     // The last flag wins and every mode flag has an inverse, so a packaged
     // agent's defaults (/zip/.args, which cosmo_args puts first) can always
@@ -276,8 +298,27 @@ int main(int argc, char **argv) {
         return static_cast<int>(v);
     };
     for (int i = 1; i < argc; ++i) {
+        // -m and -hf name the model, so each replaces the other (-m also
+        // drops -hf's -hff).
         if (std::strcmp(argv[i], "-m") == 0) {
             model_path = need_value(i);
+            hf_repo.clear();
+            hf_file.clear();
+        } else if (std::strcmp(argv[i], "-hf") == 0 ||
+                   std::strcmp(argv[i], "-hfr") == 0 ||
+                   std::strcmp(argv[i], "--hf-repo") == 0) {
+            hf_repo = need_value(i);
+            model_path.clear();
+        } else if (std::strcmp(argv[i], "-hff") == 0 ||
+                   std::strcmp(argv[i], "--hf-file") == 0) {
+            hf_file = need_value(i);
+        } else if (std::strcmp(argv[i], "-hft") == 0 ||
+                   std::strcmp(argv[i], "--hf-token") == 0) {
+            hf_token = need_value(i);
+        } else if (std::strcmp(argv[i], "--offline") == 0) {
+            offline = true;
+        } else if (std::strcmp(argv[i], "--no-offline") == 0) {
+            offline = false;
         } else if (std::strcmp(argv[i], "-p") == 0) {
             prompt = need_value(i);
         } else if (std::strcmp(argv[i], "-c") == 0 ||
@@ -355,7 +396,11 @@ int main(int argc, char **argv) {
             prompt.pop_back();
     }
 
-    if (model_path.empty() || prompt.empty()) {
+    if (!hf_file.empty() && hf_repo.empty()) {
+        fprintf(stderr, "agentfile: -hff needs -hf, the repository it is in\n");
+        return 1;
+    }
+    if ((model_path.empty() && hf_repo.empty()) || prompt.empty()) {
         print_usage(argv[0], searxng_url);
         return 1;
     }
@@ -417,8 +462,52 @@ int main(int argc, char **argv) {
                     agentfile::dim_off());
         }
 
+        // -hf: which files to use is settled here, from the repository's
+        // listing (or the cache when offline or unreachable), so a missing
+        // repository, quant or file fails before the record files and the
+        // download. The mmproj is left out: agent.cpp is text-only.
+        common_params hf_params;
+        std::optional<common_models_handler> hf_models;
+        std::string model_file = model_path;
+        if (!hf_repo.empty()) {
+            hf_params.model.hf_repo = hf_repo;
+            hf_params.model.hf_file = hf_file;
+            hf_params.hf_token = hf_token;
+            hf_params.offline = offline;
+            hf_params.no_mmproj = true;
+            hf_models = common_models_handler_init(hf_params,
+                                                   LLAMA_EXAMPLE_COMMON);
+            // llama.cpp's reason for a failure comes before ours: its log
+            // is printed by a thread of its own.
+            common_log_flush(common_log_main());
+            if (common_models_handler_is_preset_repo(*hf_models)) {
+                fprintf(stderr,
+                        "agentfile: -hf %s: a llama-server preset "
+                        "repository (preset.ini), not a model\n",
+                        hf_repo.c_str());
+                return 3;
+            }
+            if (hf_models->plan.model_files.empty()) {
+                if (offline) {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: not in the Hugging Face "
+                            "cache (%s), and --offline does not download\n",
+                            hf_repo.c_str(),
+                            hf_cache::get_cache_path().c_str());
+                } else {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: found no model file to load "
+                            "(-v for details and the repository's GGUF "
+                            "files)\n",
+                            hf_repo.c_str());
+                }
+                return 3;
+            }
+            model_file = hf_models->plan.primary.path;
+        }
+
         // Model name for session/trace records: the GGUF basename.
-        std::string model_name = model_path;
+        std::string model_name = model_file;
         if (auto slash = model_name.find_last_of('/');
             slash != std::string::npos)
             model_name.erase(0, slash + 1);
@@ -453,6 +542,18 @@ int main(int argc, char **argv) {
         }
         callbacks.emplace_back(
             std::make_unique<agentfile::ErrorRecoveryCallback>());
+
+        // Downloads what the cache doesn't have yet (in parallel, one thread
+        // per file), then points hf_params.model.path at the cached file.
+        if (hf_models) {
+            common_models_handler_apply(*hf_models, hf_params);
+            model_path = hf_params.model.path;
+        }
+        if (verbosity > 1) {
+            fprintf(stderr, "%s[model: %s]%s\n", agentfile::dim(),
+                    agentfile::terminal_text(model_path).c_str(),
+                    agentfile::dim_off());
+        }
 
         // Initialize llamafile GPU backends (Metal, CUDA, Vulkan, ROCm),
         // which also registers them.
