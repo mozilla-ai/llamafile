@@ -105,10 +105,13 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
      int in_fd  = in[1];
      int out_fd = out_pipe[0];
      size_t written = 0;
-@@ -607,6 +672,17 @@ static subprocess_job_result run_job(
+@@ -607,13 +672,32 @@ static subprocess_job_result run_job(
      bool exited = false;
      bool killed = false;
      int status = 0;
++    // with both pipes closed, poll() only sleeps until the exit can be collected, which mostly
++    // happens right after the output ends: that sleep starts at 1 ms and doubles up to the period
++    int exit_wait_ms = 1;
 +#if defined(__COSMOPOLITAN__)
 +    // on Windows the job ends the command and what it started. kill() is left for a child without a
 +    // job that has not been waited for: after that its pid names no process of ours, and kill()
@@ -123,7 +126,20 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
  
      for (;;) {
          pollfd fds[2] = {
-@@ -648,7 +724,11 @@ static subprocess_job_result run_job(
+             { out_fd, POLLIN,  0 },
+             { in_fd,  POLLOUT, 0 },
+         };
+-        if (poll(fds, 2, SERVER_TOOL_SUBPROCESS_POLL_MS) < 0 && errno != EINTR) {
++        int wait_ms = SERVER_TOOL_SUBPROCESS_POLL_MS;
++        if (out_fd < 0 && in_fd < 0) {
++            wait_ms      = exit_wait_ms;
++            exit_wait_ms = std::min(2 * exit_wait_ms, SERVER_TOOL_SUBPROCESS_POLL_MS);
++        }
++        if (poll(fds, 2, wait_ms) < 0 && errno != EINTR) {
+             break;
+         }
+         if (out_fd >= 0 && (fds[0].revents & (POLLIN | POLLHUP | POLLERR))) {
+@@ -648,7 +732,11 @@ static subprocess_job_result run_job(
          // the command exits or is ended: what it left running dies with it
          if (!killed && (exited || res.timed_out || stopped || (should_stop && should_stop()))) {
              killed = true;
@@ -135,7 +151,7 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
              drain_end = now + std::chrono::milliseconds(SERVER_TOOL_SUBPROCESS_DRAIN_MS);
          }
          if ((exited && out_fd < 0) || now >= drain_end) {
-@@ -663,10 +743,24 @@ static subprocess_job_result run_job(
+@@ -663,10 +751,24 @@ static subprocess_job_result run_job(
          close(out_fd);
      }
      if (!exited) {
@@ -160,7 +176,7 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
      res.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
      return res;
  }
-@@ -2124,6 +2218,13 @@ struct server_tool_exec_shell_command : server_tool {
+@@ -2124,6 +2226,13 @@ struct server_tool_exec_shell_command : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"sh", "-c", command}
              : std::vector<std::string>{"cmd", "/d", "/s", "/c", "\"" + command + "\""};
@@ -174,7 +190,7 @@ diff --git a/tools/server/server-tools.cpp b/tools/server/server-tools.cpp
  #else
          std::vector<std::string> args = {"sh", "-c", command};
  #endif
-@@ -2721,6 +2822,12 @@ struct server_tool_get_info : server_tool {
+@@ -2721,6 +2830,12 @@ struct server_tool_get_info : server_tool {
          std::vector<std::string> args = !json_value(params, "runtime", std::string()).empty()
              ? std::vector<std::string>{"uname", "-a"}
              : std::vector<std::string>{"cmd", "/c", "ver"};
