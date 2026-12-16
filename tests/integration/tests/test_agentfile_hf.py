@@ -23,6 +23,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import shutil
 import socket
 import subprocess
@@ -495,30 +496,43 @@ def test_quiet_hides_download_progress(fresh, tmp_path):
     assert "[download" not in proc.stderr, _dump(proc, fresh)
 
 
+def run_on_terminal(args, cache: Path, endpoint: str, stream: str = "stderr") -> tuple:
+    """Runs agentfile with `stream` ("stdout" or "stderr") on a
+    pseudo-terminal and the other piped. Returns (terminal text, piped
+    text)."""
+    import pty
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(agentfile_cmd(args), stdin=subprocess.DEVNULL,
+                            stdout=slave if stream == "stdout" else subprocess.PIPE,
+                            stderr=slave if stream == "stderr" else subprocess.PIPE,
+                            cwd=cache.parent,
+                            env=agentfile_env(cache, endpoint, {"NO_COLOR": "1"}))
+    os.close(slave)
+    terminal = b""
+    try:
+        while select.select([master], [], [], RUN_TIMEOUT)[0]:
+            try:
+                chunk = os.read(master, 65536)
+            except OSError:  # EIO: the child closed the terminal
+                break
+            if not chunk:
+                break
+            terminal += chunk
+        piped = proc.communicate(timeout=RUN_TIMEOUT)[1 if stream == "stdout" else 0]
+    finally:
+        proc.kill()  # nothing to do once it has exited
+        proc.wait()
+        os.close(master)
+    return terminal.decode(errors="replace"), piped.decode(errors="replace")
+
+
 # On a terminal, the line is redrawn in place and ended once the download is.
 @pytest.mark.skipif(os.name == "nt", reason="needs a POSIX pseudo-terminal")
 def test_download_progress_redrawn_on_terminal(fresh, tmp_path):
-    import pty
-    cache = tmp_path / "hub"
-    master, slave = pty.openpty()
-    proc = subprocess.Popen(agentfile_cmd(["-hf", "test/pick-GGUF", "-p", PROMPT]),
-                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=slave,
-                            cwd=tmp_path, env=agentfile_env(cache, fresh.url, {"NO_COLOR": "1"}))
-    os.close(slave)
-    terminal = b""
-    while True:
-        try:
-            chunk = os.read(master, 65536)
-        except OSError:  # EIO: the child closed the terminal
-            break
-        if not chunk:
-            break
-        terminal += chunk
-    os.close(master)
-    stdout = proc.communicate(timeout=RUN_TIMEOUT)[0]
-    text = terminal.decode(errors="replace")
+    text, stdout = run_on_terminal(["-hf", "test/pick-GGUF", "-p", PROMPT],
+                                   tmp_path / "hub", fresh.url)
     assert "\r[download: pick-Q4_K_M.gguf 100% of 2 KiB]\x1b[K\r\n" in text, text
-    assert b"[download" not in stdout, stdout
+    assert "[download" not in stdout, stdout
 
 
 # --- online ---------------------------------------------------------------------
@@ -535,5 +549,5 @@ def test_download_from_hugging_face(tmp_path):
     assert ggufs[0].read_bytes()[:4] == b"GGUF", _dump(proc)
     # stories260K is too small to answer: it writes until its context is
     # full (exit 2). The download is what this test is about, and the load.
-    assert proc.returncode != 3, _dump(proc)
+    assert proc.returncode in (0, 2), _dump(proc)
     assert "unable to load model" not in proc.stderr, _dump(proc)
