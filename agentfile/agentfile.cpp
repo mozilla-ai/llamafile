@@ -32,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <set>
@@ -239,6 +240,22 @@ std::set<std::string> parse_tools_flag(const std::string &spec,
     }
     return names;
 }
+
+// Turns std::cout off while it lives.
+class CoutOff {
+  public:
+    explicit CoutOff(bool on) : on_(on) {
+        if (on_) std::cout.setstate(std::ios::badbit);
+    }
+    ~CoutOff() {
+        if (on_) std::cout.clear();
+    }
+    CoutOff(const CoutOff &) = delete;
+    CoutOff &operator=(const CoutOff &) = delete;
+
+  private:
+    const bool on_;
+};
 
 } // namespace
 
@@ -547,11 +564,13 @@ int main(int argc, char **argv) {
         // Downloads what the cache doesn't have yet (in parallel, one thread
         // per file), then points hf_params.model.path at the cached file.
         if (hf_models) {
-            // llama.cpp draws a progress bar when stdout is a terminal; for
-            // a piped answer, the progress goes to stderr.
+            // llama.cpp draws a progress bar on std::cout when stdout is a
+            // terminal; for a piped answer, the progress goes to stderr.
+            // --quiet shows neither.
             std::optional<agentfile::DownloadProgress> progress;
             if (verbosity > 0 && !isatty(STDOUT_FILENO))
                 progress.emplace(isatty(STDERR_FILENO));
+            CoutOff no_bar(verbosity == 0);
             common_models_handler_apply(*hf_models, hf_params,
                                         progress ? &*progress : nullptr);
             model_path = hf_params.model.path;

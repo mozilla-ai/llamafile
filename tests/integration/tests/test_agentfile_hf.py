@@ -558,6 +558,18 @@ def test_download_progress_of_unknown_size(fresh, tmp_path):
     assert len(set(shown)) > 2, shown
 
 
+# With the answer on a terminal, the bar is llama.cpp's, on stdout; --quiet
+# turns it off as well.
+@pytest.mark.skipif(os.name == "nt", reason="needs a POSIX pseudo-terminal")
+@pytest.mark.parametrize("quiet", [False, True])
+def test_download_bar_with_answer_on_terminal(fresh, tmp_path, quiet):
+    args = ["-hf", "test/pick-GGUF", "-p", PROMPT, *(["--quiet"] if quiet else [])]
+    text, stderr = run_on_terminal(args, tmp_path / "hub", fresh.url, "stdout")
+    assert fresh.downloads() == ["pick-Q4_K_M.gguf"], text
+    assert ("Downloading pick-Q4_K_M.gguf" in text) != quiet, text
+    assert "[download" not in stderr, stderr
+
+
 # --- online ---------------------------------------------------------------------
 
 # The real Hub: HTTPS, and the redirect to the storage host.

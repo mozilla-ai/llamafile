@@ -55,7 +55,8 @@ runs load it from the cache.
 - `MODEL_ENDPOINT` points `-hf` at another server with the Hugging Face
   API, such as a mirror.
 - With the answer piped, the download progress shows on stderr; on a
-  terminal, llama.cpp draws its own progress bar.
+  terminal, llama.cpp draws its own progress bar. `--quiet` shows
+  neither.
 - `-m` and `-hf` replace each other: the later one wins.
 
 ## Tools
