@@ -416,7 +416,8 @@ def damaged_split_cache(cache: Path, endpoint: str, damage: str) -> Path:
 # A model the cache holds only part of can't load: that stops the run before
 # the record files.
 @pytest.mark.parametrize("damage,hub_state", [
-    ("unfinished", "offline"), ("blob", "offline"), ("unfinished", "unreachable")])
+    ("unfinished", "offline"), ("blob", "offline"),
+    ("unfinished", "unreachable"), ("blob", "unreachable")])
 def test_part_of_split_model_in_cache(fresh, tmp_path, damage, hub_state):
     cache = tmp_path / "hub"
     damaged_split_cache(cache, fresh.url, damage)
@@ -434,9 +435,10 @@ def test_part_of_split_model_in_cache(fresh, tmp_path, damage, hub_state):
 
 
 # Online, the missing part is downloaded again.
-def test_missing_part_is_downloaded_again(fresh, tmp_path):
+@pytest.mark.parametrize("damage", ["unfinished", "blob"])
+def test_missing_part_is_downloaded_again(fresh, tmp_path, damage):
     cache = tmp_path / "hub"
-    part = damaged_split_cache(cache, fresh.url, "unfinished")
+    part = damaged_split_cache(cache, fresh.url, damage)
     fresh.requests.clear()
     proc = run_agentfile(["-hf", "test/split-GGUF", "-p", PROMPT], cache, fresh.url)
     assert fresh.downloads() == [SPLIT_PART_2], _dump(proc, fresh)

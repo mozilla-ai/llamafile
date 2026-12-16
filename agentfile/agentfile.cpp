@@ -245,14 +245,16 @@ std::set<std::string> parse_tools_flag(const std::string &spec,
 
 // The files of the plan's model that are not there to load, by their path
 // in the repository: every part of a split model the plan lacks (as when
-// the cache holds only some of them) and, offline, any whose cache entry
-// is gone or links to nothing.
-std::vector<std::string> missing_model_files(const common_download_hf_plan &plan,
-                                             bool offline) {
+// the cache holds only some of them), and any file with nothing to
+// download whose cache entry is gone or links to nothing. A file has
+// nothing to download when its local_path is its final_path: listed from
+// the cache (offline, or with the Hub unreachable) or already in it.
+std::vector<std::string> missing_model_files(const common_download_hf_plan &plan) {
     std::set<std::string> have;
     for (const auto &file : plan.model_files) {
         std::error_code ec;
-        if (!offline || std::filesystem::exists(file.final_path, ec))
+        if (file.local_path != file.final_path ||
+            std::filesystem::exists(file.final_path, ec))
             have.insert(file.path);
     }
     std::vector<std::string> wanted = {plan.primary.path};
@@ -551,7 +553,7 @@ int main(int argc, char **argv) {
                 }
                 return 3;
             }
-            auto missing = missing_model_files(hf_models->plan, offline);
+            auto missing = missing_model_files(hf_models->plan);
             if (!missing.empty()) {
                 std::string what = missing.front();
                 if (missing.size() > 1)
