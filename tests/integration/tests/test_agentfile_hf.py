@@ -78,6 +78,9 @@ def _repos() -> dict:
         "test/gated-GGUF": {
             "gated-Q4_K_M.gguf": NOT_A_MODEL,
         },
+        "test/nolength-GGUF": {
+            "nolength-Q4_K_M.gguf": NOT_A_MODEL * 2048,
+        },
         "test/preset": {
             "preset.ini": b"[*]\n",
             "preset-Q4_K_M.gguf": NOT_A_MODEL,
@@ -86,6 +89,8 @@ def _repos() -> dict:
 
 
 GATED = {"test/gated-GGUF"}
+# Served without Content-Length, as a chunked or streamed body would be.
+NO_LENGTH = {"test/nolength-GGUF"}
 
 
 def _oid(path: str, n: int) -> str:
@@ -178,21 +183,28 @@ def _make_handler(hub: Hub):
                     self.send_header("Content-Length", "0")
                     self.end_headers()
             elif m := re.fullmatch(r"/cdn/([^/]+)/([^/]+)/(.+)", path):
-                self._file(hub.repos[f"{m.group(1)}/{m.group(2)}"][m.group(3)], m.group(3))
+                repo = f"{m.group(1)}/{m.group(2)}"
+                self._file(hub.repos[repo][m.group(3)], m.group(3), repo in NO_LENGTH)
             else:
                 self._json(404, {"error": "not found"})
 
-        def _file(self, data, path: str):
+        def _file(self, data, path: str, no_length: bool):
             size = _size(data)
             start = 0
-            if r := re.fullmatch(r"bytes=(\d+)-", self.headers.get("Range", "")):
+            if no_length:
+                # The body ends where the connection does.
+                self.send_response(200)
+                self.send_header("Connection", "close")
+                self.close_connection = True
+            elif r := re.fullmatch(r"bytes=(\d+)-", self.headers.get("Range", "")):
                 start = int(r.group(1))
                 self.send_response(206)
                 self.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
             else:
                 self.send_response(200)
-            self.send_header("Content-Length", str(size - start))
-            self.send_header("Accept-Ranges", "bytes")
+            if not no_length:
+                self.send_header("Content-Length", str(size - start))
+                self.send_header("Accept-Ranges", "bytes")
             self.send_header("ETag", f'"{_oid(path, 64)}"')
             self.end_headers()
             if self.command == "HEAD":
@@ -533,6 +545,17 @@ def test_download_progress_redrawn_on_terminal(fresh, tmp_path):
                                    tmp_path / "hub", fresh.url)
     assert "\r[download: pick-Q4_K_M.gguf 100% of 2 KiB]\x1b[K\r\n" in text, text
     assert "[download" not in stdout, stdout
+
+
+# Without a size, the line shows the bytes so far as they grow.
+@pytest.mark.skipif(os.name == "nt", reason="needs a POSIX pseudo-terminal")
+def test_download_progress_of_unknown_size(fresh, tmp_path):
+    text, _ = run_on_terminal(["-hf", "test/nolength-GGUF", "-p", PROMPT],
+                              tmp_path / "hub", fresh.url)
+    assert fresh.downloads() == ["nolength-Q4_K_M.gguf"], text
+    shown = re.findall(r"\[download: nolength-Q4_K_M\.gguf (\d+ [KM]iB)\]", text)
+    assert shown and shown[-1] == "2 MiB", text
+    assert len(set(shown)) > 2, shown
 
 
 # --- online ---------------------------------------------------------------------

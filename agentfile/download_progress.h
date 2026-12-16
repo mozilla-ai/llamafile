@@ -70,11 +70,10 @@ class DownloadProgress : public common_download_callback {
         // (an error, or the model's output) starts on its own.
         bool all_done = true;
         for (const auto &[url, f] : files_) all_done = all_done && f.done;
-        if ((all_done || !ok) && shown_) {
+        if ((all_done || !ok) && !shown_.empty()) {
             std::fputc('\n', stderr);
             files_.clear();
-            shown_ = false;
-            last_ = -1;
+            shown_.clear();
         }
     }
 
@@ -103,8 +102,9 @@ class DownloadProgress : public common_download_callback {
         return buf;
     }
 
-    // "[download: NAME 37% of 774 MiB]", or "N files" for a split model;
-    // redrawn when the percentage changes.
+    // "[download: NAME 37% of 774 MiB]", or "N files" for a split model,
+    // or the bytes so far when the size is unknown; redrawn when the text
+    // changes.
     void draw(bool force) {
         size_t downloaded = 0, total = 0;
         bool sized = true;
@@ -113,26 +113,26 @@ class DownloadProgress : public common_download_callback {
             total += f.total;
             sized = sized && f.total;
         }
-        int pct = sized && total ? static_cast<int>(100.0 * downloaded / total) : -1;
-        if (!force && pct == last_) return;
-        last_ = pct;
-        std::string what = files_.size() == 1
+        std::string text = files_.size() == 1
             ? name(files_.begin()->first)
             : std::to_string(files_.size()) + " files";
-        std::string amount = pct >= 0
-            ? " " + std::to_string(pct) + "% of " + human(total)
-            : " " + human(downloaded);
-        std::fprintf(stderr, "\r%s[download: %s%s]%s\033[K", dim(),
-                     what.c_str(), amount.c_str(), dim_off());
+        if (sized && total) {
+            text += " " + std::to_string(static_cast<int>(100.0 * downloaded / total)) +
+                    "% of " + human(total);
+        } else {
+            text += " " + human(downloaded);
+        }
+        if (!force && text == shown_) return;
+        shown_ = text;
+        std::fprintf(stderr, "\r%s[download: %s]%s\033[K", dim(), text.c_str(),
+                     dim_off());
         std::fflush(stderr);
-        shown_ = true;
     }
 
     const bool live_;
     std::mutex mu_;
     std::map<std::string, File> files_; // by URL
-    bool shown_ = false;                // a live line is on screen
-    int last_ = -1;                     // its percentage
+    std::string shown_;                 // the live line on screen, if any
 };
 
 } // namespace agentfile
