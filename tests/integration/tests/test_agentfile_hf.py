@@ -394,6 +394,55 @@ def test_split_model_is_downloaded_whole(fresh, tmp_path):
         _dump(proc, fresh)
 
 
+SPLIT_PART_2 = "split-Q4_K_M-00002-of-00002.gguf"
+
+
+def damaged_split_cache(cache: Path, endpoint: str, damage: str) -> Path:
+    """Downloads test/split-GGUF, then takes away its second part, as a
+    download that never finished would ("unfinished": the snapshot entry
+    and the file it links to), or only the file the entry links to
+    ("blob"). Returns the second part's snapshot entry."""
+    run_agentfile(["-hf", "test/split-GGUF", "-p", PROMPT], cache, endpoint)
+    part = snapshot(cache, "test/split-GGUF") / SPLIT_PART_2
+    if part.is_symlink():
+        part.resolve().unlink()
+    elif damage == "blob":
+        pytest.skip("the cache holds copies, not links")
+    if damage == "unfinished":
+        part.unlink()
+    return part
+
+
+# A model the cache holds only part of can't load: that stops the run before
+# the record files.
+@pytest.mark.parametrize("damage,hub_state", [
+    ("unfinished", "offline"), ("blob", "offline"), ("unfinished", "unreachable")])
+def test_part_of_split_model_in_cache(fresh, tmp_path, damage, hub_state):
+    cache = tmp_path / "hub"
+    damaged_split_cache(cache, fresh.url, damage)
+    session = tmp_path / "session.jsonl"
+    args = ["-hf", "test/split-GGUF", "-p", PROMPT, "--session", str(session)]
+    if hub_state == "offline":
+        proc = run_agentfile([*args, "--offline"], cache, fresh.url)
+        wanted = f"{SPLIT_PART_2}: not in the Hugging Face cache"
+    else:
+        proc = run_agentfile(args, cache, closed_port_url())
+        wanted = f"found no {SPLIT_PART_2}"
+    assert proc.returncode == 3, _dump(proc)
+    assert wanted in proc.stderr, _dump(proc)
+    assert not session.exists()
+
+
+# Online, the missing part is downloaded again.
+def test_missing_part_is_downloaded_again(fresh, tmp_path):
+    cache = tmp_path / "hub"
+    part = damaged_split_cache(cache, fresh.url, "unfinished")
+    fresh.requests.clear()
+    proc = run_agentfile(["-hf", "test/split-GGUF", "-p", PROMPT], cache, fresh.url)
+    assert fresh.downloads() == [SPLIT_PART_2], _dump(proc, fresh)
+    assert part.is_file(), _dump(proc, fresh)
+
+
 @pytest.mark.parametrize("args", [
     ["-hf", "test/pick-GGUF:Q5_K_S"],
     ["-hf", "test/pick-GGUF", "-hff", "missing.gguf"],

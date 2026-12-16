@@ -48,7 +48,8 @@ runs load it from the cache.
 - Each run asks the Hub which files are current: two quick requests, and
   no download unless the files changed. When the Hub can't be reached,
   the cached copy is used. `--offline` uses the cache without any
-  request.
+  request. Either way, a model the cache holds only part of stops the
+  run before anything else (exit 3).
 - Gated and private repositories need an access token: `HF_TOKEN` in the
   environment, or `-hft TOKEN` (but a command line shows in the process
   list).

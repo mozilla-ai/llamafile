@@ -32,9 +32,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <unistd.h>
@@ -239,6 +241,34 @@ std::set<std::string> parse_tools_flag(const std::string &spec,
         if (!name.empty()) names.insert(name);
     }
     return names;
+}
+
+// The files of the plan's model that are not there to load, by their path
+// in the repository: every part of a split model the plan lacks (as when
+// the cache holds only some of them) and, offline, any whose cache entry
+// is gone or links to nothing.
+std::vector<std::string> missing_model_files(const common_download_hf_plan &plan,
+                                             bool offline) {
+    std::set<std::string> have;
+    for (const auto &file : plan.model_files) {
+        std::error_code ec;
+        if (!offline || std::filesystem::exists(file.final_path, ec))
+            have.insert(file.path);
+    }
+    std::vector<std::string> wanted = {plan.primary.path};
+    static const std::regex split(R"((.*)-\d{5}-of-(\d{5})\.gguf)");
+    std::smatch m;
+    if (std::regex_match(plan.primary.path, m, split)) {
+        int count = std::stoi(m[2].str());
+        wanted.clear();
+        for (int i = 1; i <= count; ++i)
+            wanted.push_back(string_format("%s-%05d-of-%05d.gguf",
+                                           m[1].str().c_str(), i, count));
+    }
+    std::vector<std::string> missing;
+    for (const auto &path : wanted)
+        if (!have.count(path)) missing.push_back(path);
+    return missing;
 }
 
 // Turns std::cout off while it lives.
@@ -518,6 +548,26 @@ int main(int argc, char **argv) {
                             "(-v for details and the repository's GGUF "
                             "files)\n",
                             hf_repo.c_str());
+                }
+                return 3;
+            }
+            auto missing = missing_model_files(hf_models->plan, offline);
+            if (!missing.empty()) {
+                std::string what = missing.front();
+                if (missing.size() > 1)
+                    what += " and " + std::to_string(missing.size() - 1) +
+                            " more";
+                if (offline) {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: %s: not in the Hugging Face "
+                            "cache (%s), and --offline does not download\n",
+                            hf_repo.c_str(), what.c_str(),
+                            hf_cache::get_cache_path().c_str());
+                } else {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: found no %s (-v for "
+                            "details)\n",
+                            hf_repo.c_str(), what.c_str());
                 }
                 return 3;
             }
