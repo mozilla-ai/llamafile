@@ -1,7 +1,23 @@
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 --- a/llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c
-@@ -1698,6 +1698,30 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1389,6 +1389,15 @@ void ggml_compute_forward_mul_mat(
+ 
+     // TODO: extract to "extra_op"
+ #if GGML_USE_LLAMAFILE
++    // [jart] route BF16 matmul through llamafile's ARM SME kernels. This
++    // is forward-declared for the same reason as llamafile_mixmul below.
++    extern bool llamafile_mul_mat_sme(const struct ggml_compute_params *,
++                                      struct ggml_tensor *);
++    if (!params->use_ref && llamafile_mul_mat_sme(params, dst)) {
++        ggml_compute_forward_mul_mat_scale(params, dst);
++        return;
++    }
++
+     // broadcast factors
+     const int64_t r2 = ne12 / ne02;
+     const int64_t r3 = ne13 / ne03;
+@@ -1698,6 +1707,30 @@ static void ggml_compute_forward_mul_mat_id(
      const struct ggml_tensor * src1 = dst->src[1];
      const struct ggml_tensor * ids = dst->src[2];
  
@@ -32,7 +48,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
      GGML_TENSOR_BINARY_OP_LOCALS
  
      const int ith = params->ith;
-@@ -1838,6 +1862,24 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1838,6 +1871,24 @@ static void ggml_compute_forward_mul_mat_id(
          const int64_t nr0 = ne01;
          const int64_t nr1 = cne1;
  
@@ -57,7 +73,19 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
          int chunk_size = 16;
          if (nr0 == 1 || nr1 == 1) {
              chunk_size = 64;
-@@ -3066,6 +3108,19 @@ struct ggml_cplan ggml_graph_plan(
+@@ -3044,6 +3095,11 @@ struct ggml_cplan ggml_graph_plan(
+                         // Workspace for tiled (see tiled.h)
+                         cur = GGML_PAD(cur, 64);
+                         cur += ggml_tiled_wdata_size(n_tasks, node);
++#if GGML_USE_LLAMAFILE
++                        // [jart] reserve space for llamafile_mul_mat_sme
++                        extern size_t llamafile_mul_mat_sme_needs(const struct ggml_tensor *, int);
++                        cur = MAX(cur, llamafile_mul_mat_sme_needs(node, n_tasks));
++#endif
+                     } break;
+                 case GGML_OP_MUL_MAT_ID:
+                     {
+@@ -3066,6 +3122,19 @@ struct ggml_cplan ggml_graph_plan(
                          // Workspace for tiled (see tiled.h)
                          cur = GGML_PAD(cur, 64);
                          cur += ggml_tiled_wdata_size(n_tasks, node);

@@ -120,5 +120,14 @@ std::string llamafile_describe_cpu() {
 #endif
     }
 
+#ifdef __aarch64__
+    // XXX: this is sloppy
+    long hwcap2 = getauxval(AT_HWCAP2);
+    if (hwcap2 & HWCAP2_SME2)
+        id += "+sme2";
+    if (hwcap2 & HWCAP2_SME_B16F32)
+        id += "+smeb16f32";
+#endif
+
     return id;
 }

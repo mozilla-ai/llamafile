@@ -304,5 +304,7 @@ o/$(MODE)/tests: \
 	o/$(MODE)/tests/path_args_test.runs \
 	o/$(MODE)/tests/print_image_test.runs \
 	o/$(MODE)/tests/sandbox_test.runs \
+	o/$(MODE)/tests/sgemm/bf16_matmul_test.f32.runs \
+	o/$(MODE)/tests/sgemm/bf16_matmul_test.runs \
 	o/$(MODE)/tests/spawn_test.runs \
 	o/$(MODE)/tests/transcribefile_smoke.runs
