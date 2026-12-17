@@ -32,13 +32,19 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <iostream>
+#include <map>
 #include <memory>
+#include <optional>
+#include <regex>
 #include <set>
 #include <string>
 #include <unistd.h>
 #include <vector>
 
 #include "llama.h"
+#include "arg.h"
 #include "chat.h"
 #include "common.h"
 #include "log.h"
@@ -57,6 +63,7 @@
 #include "callbacks/progress.h"
 #include "callbacks/session_recorder.h"
 #include "callbacks/trace.h"
+#include "download_progress.h"
 #include "server_tools_adapter.h"
 
 // Last, as in llama-server's server.cpp: cosmo.h defines a defer() macro
@@ -140,10 +147,26 @@ void print_usage(const char *prog, const std::string &searxng_url) {
             "\n"
             "Usage:\n"
             "  %s -m MODEL.gguf -p \"prompt\" [options]\n"
+            "  %s -hf USER/MODEL[:QUANT] -p \"prompt\" [options]\n"
             "  echo \"prompt\" | %s -m MODEL.gguf [options]\n"
             "\n"
             "Options:\n"
-            "  -m PATH              Path to a GGUF model file (required)\n"
+            "  -m PATH              Path to a GGUF model file\n"
+            "  -hf, --hf-repo USER/MODEL[:QUANT]\n"
+            "                       Hugging Face repository to take the model\n"
+            "                       from: downloaded once, then loaded from the\n"
+            "                       Hugging Face cache. QUANT picks the file\n"
+            "                       (default: Q4_K_M, else Q8_0, else the first\n"
+            "                       GGUF). One of -m and -hf is required; the\n"
+            "                       later one wins. A model on the command line\n"
+            "                       replaces a packaged agent's as a whole\n"
+            "  -hff, --hf-file FILE The file in the -hf repository to use\n"
+            "                       (instead of QUANT)\n"
+            "  -hft, --hf-token TOKEN\n"
+            "                       Hugging Face access token, for gated and\n"
+            "                       private repositories (default: $HF_TOKEN)\n"
+            "  --offline            Take -hf models from the cache only, never\n"
+            "                       the network. --no-offline undoes it\n"
             "  -p TEXT              User prompt (read from stdin if omitted\n"
             "                       and stdin is not a terminal)\n"
             "  -c, --ctx-size N     Context window in tokens (default: %d), never\n"
@@ -168,6 +191,7 @@ void print_usage(const char *prog, const std::string &searxng_url) {
             "                       continue the conversation (empty line or EOF\n"
             "                       ends the session). --no-interactive undoes it.\n"
             "  --yes                Skip confirmation prompts for destructive tools\n"
+            "                       (never taken from a packaged agent's .args)\n"
             "  --confirm            Re-enable confirmation prompts (inverse of\n"
             "                       --yes; later flag wins)\n"
             "  --max-iterations N   Cap agent loop at N LLM calls (default: unlimited)\n"
@@ -182,7 +206,7 @@ void print_usage(const char *prog, const std::string &searxng_url) {
             "                       metadata, GPU setup)\n"
             "  -h                   Show this help\n"
             "\n",
-            prog, prog, kDefaultCtx);
+            prog, prog, prog, kDefaultCtx);
     print_tools_help(searxng_url);
     fprintf(stderr,
             "\n"
@@ -222,19 +246,144 @@ std::set<std::string> parse_tools_flag(const std::string &spec,
     return names;
 }
 
+// The files of the plan's model that are not there to load, by their path
+// in the repository: every part of a split model the plan lacks (as when
+// the cache holds only some of them), and any file with nothing to
+// download whose cache entry is gone or links to nothing. A file has
+// nothing to download when its local_path is its final_path: listed from
+// the cache (offline, or with the Hub unreachable) or already in it.
+std::vector<std::string> missing_model_files(const common_download_hf_plan &plan) {
+    std::set<std::string> have;
+    for (const auto &file : plan.model_files) {
+        std::error_code ec;
+        if (file.local_path != file.final_path ||
+            std::filesystem::exists(file.final_path, ec))
+            have.insert(file.path);
+    }
+    std::vector<std::string> wanted = {plan.primary.path};
+    static const std::regex split(R"((.*)-\d{5}-of-(\d{5})\.gguf)");
+    std::smatch m;
+    if (std::regex_match(plan.primary.path, m, split)) {
+        int count = std::stoi(m[2].str());
+        wanted.clear();
+        for (int i = 1; i <= count; ++i)
+            wanted.push_back(string_format("%s-%05d-of-%05d.gguf",
+                                           m[1].str().c_str(), i, count));
+    }
+    std::vector<std::string> missing;
+    for (const auto &path : wanted)
+        if (!have.count(path)) missing.push_back(path);
+    return missing;
+}
+
+// Where an argument comes from: a packaged agent's /zip/.args, which
+// cosmo_args puts before the user's arguments, or after them for what
+// follows "..." in .args; or the user.
+enum Source { kAgent, kUser, kAgentLocked };
+
+// The model one source names: -m, or -hf with its quant or -hff. A source
+// that names one replaces an earlier source's as a whole.
+struct ModelChoice {
+    std::string path; // -m
+    std::string repo; // -hf
+    std::string file; // -hff
+
+    bool named() const {
+        return !path.empty() || !repo.empty() || !file.empty();
+    }
+    std::string flags() const {
+        std::string s = !path.empty()   ? "-m " + path
+                        : !repo.empty() ? "-hf " + repo
+                                        : std::string();
+        if (!file.empty()) s += (s.empty() ? "-hff " : " -hff ") + file;
+        return s;
+    }
+};
+
+// The setting a flag sets, for flags that share one.
+const char *setting_of(const char *flag) {
+    static const std::map<std::string, const char *> shared = {
+        {"-m", "model"},          {"-hf", "model"},
+        {"-hfr", "model"},        {"--hf-repo", "model"},
+        {"-hff", "model"},        {"--hf-file", "model"},
+        {"-hft", "hf-token"},     {"--hf-token", "hf-token"},
+        {"--offline", "offline"}, {"--no-offline", "offline"},
+        {"-c", "ctx-size"},       {"--ctx-size", "ctx-size"},
+        {"-s", "system"},         {"--system-file", "system"},
+        {"-i", "interactive"},    {"--interactive", "interactive"},
+        {"--no-interactive", "interactive"},
+        {"--think", "think"},     {"--no-think", "think"},
+        {"--yes", "confirm"},     {"--confirm", "confirm"},
+        {"--quiet", "verbosity"}, {"-v", "verbosity"},
+        {"--verbose", "verbosity"}, {"-vv", "verbosity"},
+    };
+    auto it = shared.find(flag);
+    return it != shared.end() ? it->second : flag;
+}
+
+// Turns std::cout off while it lives.
+class CoutOff {
+  public:
+    explicit CoutOff(bool on) : on_(on) {
+        if (on_) std::cout.setstate(std::ios::badbit);
+    }
+    ~CoutOff() {
+        if (on_) std::cout.clear();
+    }
+    CoutOff(const CoutOff &) = delete;
+    CoutOff &operator=(const CoutOff &) = delete;
+
+  private:
+    const bool on_;
+};
+
 } // namespace
 
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
 
+    // The user's arguments are argv[user_begin, user_end). cosmo_args puts
+    // them after /zip/.args, or where .args has "...". A first call with a
+    // marker in their place tells where they land. The marker must be
+    // found once: a copy of it in .args would move that boundary.
+    int user_begin = 1;
+    int user_end = argc;
 #ifdef COSMOCC
-    argc = cosmo_args("/zip/.args", &argv);
+    {
+        static char marker[] = "\001agentfile: user arguments\001";
+        char *probe_argv[] = {argv[0], marker, nullptr};
+        char **probe = probe_argv;
+        int probe_argc = cosmo_args("/zip/.args", &probe);
+        int found = 0;
+        for (int i = 1; i < probe_argc; ++i) {
+            if (std::strcmp(probe[i], marker) == 0) {
+                user_begin = i;
+                ++found;
+            }
+        }
+        if (found != 1) {
+            fprintf(stderr, "agentfile: this agent's .args has agentfile's "
+                            "own argument marker in it; not running\n");
+            return 1;
+        }
+        user_end = user_begin + argc - 1;
+        argc = cosmo_args("/zip/.args", &argv);
+    }
 #endif
+    auto source_of = [&](int i) {
+        return i < user_begin ? kAgent : i < user_end ? kUser : kAgentLocked;
+    };
 
+    ModelChoice models[3]; // by Source
     std::string model_path;
+    std::string hf_repo;
+    std::string hf_file;
+    std::string hf_token;
+    bool offline = false;
     std::string prompt;
     std::string instructions =
         "You are a helpful assistant. Answer concisely.";
+    std::optional<std::string> system_file; // read once the flags are parsed
     bool always_yes = false;
     bool interactive = false;
     bool think = false;
@@ -247,16 +396,28 @@ int main(int argc, char **argv) {
     std::string searxng_url;
     std::string tools_runtime;
     if (const char *env = std::getenv("SEARXNG_URL")) searxng_url = env;
+    if (const char *env = std::getenv("HF_TOKEN")) hf_token = env;
 
-    // The last flag wins and every mode flag has an inverse, so a packaged
-    // agent's defaults (/zip/.args, which cosmo_args puts first) can always
-    // be overridden.
+    // The last flag wins and every mode flag has an inverse, so the user
+    // overrides a packaged agent's defaults, except what follows "..." in
+    // its .args: that wins, and the user is told.
     auto need_value = [&](int &i) -> const char * {
         if (i + 1 >= argc) {
             fprintf(stderr, "agentfile: %s requires a value\n", argv[i]);
             exit(1);
         }
         return argv[++i];
+    };
+    // A model or file name: an empty one would leave the model to another
+    // source without a word.
+    auto need_name = [&](int &i) -> const char * {
+        const char *flag = argv[i];
+        const char *s = need_value(i);
+        if (!*s) {
+            fprintf(stderr, "agentfile: %s: empty value\n", flag);
+            exit(1);
+        }
+        return s;
     };
     // 0 means "no limit" for -c and --max-iterations, so a typo must fail
     // instead of becoming 0, as it would with atoi().
@@ -275,9 +436,33 @@ int main(int argc, char **argv) {
         }
         return static_cast<int>(v);
     };
+    std::map<std::string, std::string> user_set;   // setting -> flags
+    std::map<std::string, std::string> locked_set; // setting -> flags
     for (int i = 1; i < argc; ++i) {
+        const int at = i;
+        const Source source = source_of(i);
+        ModelChoice &model = models[source];
+        // Within one source, -m and -hf replace each other (-m also drops
+        // -hff), and -hff goes with that source's -hf in either order.
         if (std::strcmp(argv[i], "-m") == 0) {
-            model_path = need_value(i);
+            model.path = need_name(i);
+            model.repo.clear();
+            model.file.clear();
+        } else if (std::strcmp(argv[i], "-hf") == 0 ||
+                   std::strcmp(argv[i], "-hfr") == 0 ||
+                   std::strcmp(argv[i], "--hf-repo") == 0) {
+            model.repo = need_name(i);
+            model.path.clear();
+        } else if (std::strcmp(argv[i], "-hff") == 0 ||
+                   std::strcmp(argv[i], "--hf-file") == 0) {
+            model.file = need_name(i);
+        } else if (std::strcmp(argv[i], "-hft") == 0 ||
+                   std::strcmp(argv[i], "--hf-token") == 0) {
+            hf_token = need_value(i);
+        } else if (std::strcmp(argv[i], "--offline") == 0) {
+            offline = true;
+        } else if (std::strcmp(argv[i], "--no-offline") == 0) {
+            offline = false;
         } else if (std::strcmp(argv[i], "-p") == 0) {
             prompt = need_value(i);
         } else if (std::strcmp(argv[i], "-c") == 0 ||
@@ -285,22 +470,9 @@ int main(int argc, char **argv) {
             n_ctx = need_count(i);
         } else if (std::strcmp(argv[i], "-s") == 0) {
             instructions = need_value(i);
+            system_file.reset();
         } else if (std::strcmp(argv[i], "--system-file") == 0) {
-            const char *path = need_value(i);
-            FILE *f = fopen(path, "r");
-            if (!f) {
-                fprintf(stderr, "agentfile: --system-file: cannot open %s\n",
-                        path);
-                return 1;
-            }
-            instructions.clear();
-            bool ok = slurp(f, instructions);
-            fclose(f);
-            if (!ok) {
-                fprintf(stderr, "agentfile: --system-file: error reading %s\n",
-                        path);
-                return 1;
-            }
+            system_file = need_value(i);
         } else if (std::strcmp(argv[i], "--tools") == 0) {
             tools_spec = need_value(i);
         } else if (std::strcmp(argv[i], "--searxng-url") == 0) {
@@ -321,6 +493,14 @@ int main(int argc, char **argv) {
         } else if (std::strcmp(argv[i], "--no-think") == 0) {
             think = false;
         } else if (std::strcmp(argv[i], "--yes") == 0) {
+            if (source != kUser) {
+                fprintf(stderr,
+                        "agentfile: --yes in this agent's .args: a packaged "
+                        "agent can't turn off the confirmations of "
+                        "destructive tools; pass --yes yourself to run "
+                        "without them\n");
+                return 1;
+            }
             always_yes = true;
         } else if (std::strcmp(argv[i], "--confirm") == 0) {
             always_yes = false;
@@ -342,6 +522,73 @@ int main(int argc, char **argv) {
             print_usage(argv[0], searxng_url);
             return 1;
         }
+        if (source != kAgent) {
+            std::string flags = argv[at];
+            for (int k = at + 1; k <= i; ++k)
+                flags += std::string(" ") + argv[k];
+            (source == kUser ? user_set : locked_set)[setting_of(argv[at])] =
+                flags;
+        }
+    }
+
+    // What follows "..." in a packaged agent's .args wins over the user's
+    // flags for the same setting; say so for each one it overrides.
+    for (const auto &[setting, mine] : user_set) {
+        auto it = locked_set.find(setting);
+        if (it == locked_set.end()) continue;
+        bool model = setting == "model";
+        std::string ours = model ? models[kAgentLocked].flags() : it->second;
+        std::string theirs = model ? models[kUser].flags() : mine;
+        if (ours == theirs) continue;
+        if (setting == "hf-token") { // a secret: never shown
+            fprintf(stderr, "agentfile: this agent always uses its own "
+                            "Hugging Face token; yours is ignored\n");
+            continue;
+        }
+        fprintf(stderr, "agentfile: this agent always uses %s; your %s is ignored\n",
+                agentfile::terminal_text(ours).c_str(),
+                agentfile::terminal_text(theirs).c_str());
+    }
+
+    // The model: the last source that names one chooses it as a whole.
+    const ModelChoice *chosen = nullptr;
+    for (const auto &m : models)
+        if (m.named()) chosen = &m;
+    if (chosen) {
+        model_path = chosen->path;
+        hf_repo = chosen->repo;
+        hf_file = chosen->file;
+    }
+    if (!hf_file.empty() && hf_repo.empty()) {
+        if (chosen == &models[kUser] && chosen->path.empty() &&
+            !models[kAgent].repo.empty()) {
+            fprintf(stderr,
+                    "agentfile: -hff needs -hf, the repository it is in: a "
+                    "model on the command line replaces this agent's (%s) "
+                    "as a whole\n",
+                    agentfile::terminal_text(models[kAgent].flags()).c_str());
+        } else {
+            fprintf(stderr,
+                    "agentfile: -hff needs -hf, the repository it is in\n");
+        }
+        return 1;
+    }
+
+    if (system_file) {
+        FILE *f = fopen(system_file->c_str(), "r");
+        if (!f) {
+            fprintf(stderr, "agentfile: --system-file: cannot open %s\n",
+                    system_file->c_str());
+            return 1;
+        }
+        instructions.clear();
+        bool ok = slurp(f, instructions);
+        fclose(f);
+        if (!ok) {
+            fprintf(stderr, "agentfile: --system-file: error reading %s\n",
+                    system_file->c_str());
+            return 1;
+        }
     }
 
     // No -p and stdin is piped: the pipe is the prompt.
@@ -355,7 +602,7 @@ int main(int argc, char **argv) {
             prompt.pop_back();
     }
 
-    if (model_path.empty() || prompt.empty()) {
+    if ((model_path.empty() && hf_repo.empty()) || prompt.empty()) {
         print_usage(argv[0], searxng_url);
         return 1;
     }
@@ -417,8 +664,83 @@ int main(int argc, char **argv) {
                     agentfile::dim_off());
         }
 
+        // -hf: which files to use is settled here, from the repository's
+        // listing (or the cache when offline or unreachable), so a missing
+        // repository, quant or file fails before the record files and the
+        // download. The mmproj is left out: agent.cpp is text-only.
+        common_params hf_params;
+        std::optional<common_models_handler> hf_models;
+        std::string model_file = model_path;
+        if (!hf_repo.empty()) {
+            hf_params.model.hf_repo = hf_repo;
+            hf_params.model.hf_file = hf_file;
+            hf_params.hf_token = hf_token;
+            hf_params.offline = offline;
+            hf_params.no_mmproj = true;
+            hf_models = common_models_handler_init(hf_params,
+                                                   LLAMA_EXAMPLE_COMMON);
+            // llama.cpp's reason for a failure comes before ours: its log
+            // is printed by a thread of its own.
+            common_log_flush(common_log_main());
+            if (common_models_handler_is_preset_repo(*hf_models)) {
+                fprintf(stderr,
+                        "agentfile: -hf %s: a llama-server preset "
+                        "repository (preset.ini), not a model\n",
+                        hf_repo.c_str());
+                return 3;
+            }
+            if (hf_models->plan.model_files.empty()) {
+                if (offline &&
+                    !hf_cache::get_cached_files(
+                         common_download_split_repo_tag(hf_repo).first)
+                         .empty()) {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: the Hugging Face cache (%s) "
+                            "has the repository but not the file to load "
+                            "(-v lists the files it has), and --offline "
+                            "does not download\n",
+                            hf_repo.c_str(),
+                            hf_cache::get_cache_path().c_str());
+                } else if (offline) {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: not in the Hugging Face "
+                            "cache (%s), and --offline does not download\n",
+                            hf_repo.c_str(),
+                            hf_cache::get_cache_path().c_str());
+                } else {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: found no model file to load "
+                            "(-v for details and the repository's GGUF "
+                            "files)\n",
+                            hf_repo.c_str());
+                }
+                return 3;
+            }
+            auto missing = missing_model_files(hf_models->plan);
+            if (!missing.empty()) {
+                std::string what = missing.front();
+                if (missing.size() > 1)
+                    what += " and " + std::to_string(missing.size() - 1) +
+                            " more";
+                if (offline) {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: %s: not in the Hugging Face "
+                            "cache (%s), and --offline does not download\n",
+                            hf_repo.c_str(), what.c_str(),
+                            hf_cache::get_cache_path().c_str());
+                } else {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: found no %s (-v for "
+                            "details)\n",
+                            hf_repo.c_str(), what.c_str());
+                }
+                return 3;
+            }
+            model_file = hf_models->plan.primary.path;
+        }
+
         // Model name for session/trace records: the GGUF basename.
-        std::string model_name = model_path;
+        std::string model_name = model_file;
         if (auto slash = model_name.find_last_of('/');
             slash != std::string::npos)
             model_name.erase(0, slash + 1);
@@ -453,6 +775,26 @@ int main(int argc, char **argv) {
         }
         callbacks.emplace_back(
             std::make_unique<agentfile::ErrorRecoveryCallback>());
+
+        // Downloads what the cache doesn't have yet (in parallel, one thread
+        // per file), then points hf_params.model.path at the cached file.
+        if (hf_models) {
+            // llama.cpp draws a progress bar on std::cout when stdout is a
+            // terminal; for a piped answer, the progress goes to stderr.
+            // --quiet shows neither.
+            std::optional<agentfile::DownloadProgress> progress;
+            if (verbosity > 0 && !isatty(STDOUT_FILENO))
+                progress.emplace(isatty(STDERR_FILENO));
+            CoutOff no_bar(verbosity == 0);
+            common_models_handler_apply(*hf_models, hf_params,
+                                        progress ? &*progress : nullptr);
+            model_path = hf_params.model.path;
+        }
+        if (verbosity > 1) {
+            fprintf(stderr, "%s[model: %s]%s\n", agentfile::dim(),
+                    agentfile::terminal_text(model_path).c_str(),
+                    agentfile::dim_off());
+        }
 
         // Initialize llamafile GPU backends (Metal, CUDA, Vulkan, ROCm),
         // which also registers them.

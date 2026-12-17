@@ -74,8 +74,12 @@ on
 ```
 
 > [!NOTE]
-> There is one argument per line. Most arguments are optional — the model
-> name is the only required one (the above replicates the parameters suggested
+> `.args` is split like a shell command line, so one argument per line, as
+> above, works. Quote an argument that has spaces (`--alias 'my model'`),
+> and use single quotes for one that has backslashes, such as a Windows
+> path: anywhere else `\` starts an escape, as in C (`\f` is a form feed).
+> `#` starts a comment. Most arguments are optional — the model name is the
+> only required one (the above replicates the parameters suggested
 > [here](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF)). The `/zip/` path
 > prefix is required whenever referencing a file packaged inside the llamafile.
 > The `...` token is replaced with any additional CLI arguments the user passes
