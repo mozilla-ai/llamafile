@@ -493,6 +493,15 @@ def test_token_opens_gated_repository(fresh, tmp_path, how):
 
 # --- offline, flags, order ------------------------------------------------------
 
+def test_offline_with_repository_but_not_the_file(cached_model, fresh):
+    proc = run_agentfile(["-hf", "test/model-GGUF:Q8_0", "-p", PROMPT, "--offline"],
+                         cached_model[0], fresh.url)
+    assert proc.returncode == 3, _dump(proc, fresh)
+    assert "has the repository but not the file to load" in proc.stderr, \
+        _dump(proc, fresh)
+    assert fresh.requests == [], _dump(proc, fresh)
+
+
 def test_offline_with_empty_cache(fresh, tmp_path):
     cache = tmp_path / "hub"
     proc = run_agentfile(["-hf", "test/pick-GGUF", "-p", PROMPT, "--offline"], cache,

@@ -668,7 +668,18 @@ int main(int argc, char **argv) {
                 return 3;
             }
             if (hf_models->plan.model_files.empty()) {
-                if (offline) {
+                if (offline &&
+                    !hf_cache::get_cached_files(
+                         common_download_split_repo_tag(hf_repo).first)
+                         .empty()) {
+                    fprintf(stderr,
+                            "agentfile: -hf %s: the Hugging Face cache (%s) "
+                            "has the repository but not the file to load "
+                            "(-v lists the files it has), and --offline "
+                            "does not download\n",
+                            hf_repo.c_str(),
+                            hf_cache::get_cache_path().c_str());
+                } else if (offline) {
                     fprintf(stderr,
                             "agentfile: -hf %s: not in the Hugging Face "
                             "cache (%s), and --offline does not download\n",
