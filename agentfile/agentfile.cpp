@@ -157,7 +157,8 @@ void print_usage(const char *prog, const std::string &searxng_url) {
             "                       Hugging Face cache. QUANT picks the file\n"
             "                       (default: Q4_K_M, else Q8_0, else the first\n"
             "                       GGUF). One of -m and -hf is required; the\n"
-            "                       later one wins\n"
+            "                       later one wins. A model on the command line\n"
+            "                       replaces a packaged agent's as a whole\n"
             "  -hff, --hf-file FILE The file in the -hf repository to use\n"
             "                       (instead of QUANT)\n"
             "  -hft, --hf-token TOKEN\n"
@@ -273,6 +274,30 @@ std::vector<std::string> missing_model_files(const common_download_hf_plan &plan
     return missing;
 }
 
+// Where an argument comes from: a packaged agent's /zip/.args, which
+// cosmo_args puts before the user's arguments, or after them for what
+// follows "..." in .args; or the user.
+enum Source { kAgent, kUser, kAgentLocked };
+
+// The model one source names: -m, or -hf with its quant or -hff. A source
+// that names one replaces an earlier source's as a whole.
+struct ModelChoice {
+    std::string path; // -m
+    std::string repo; // -hf
+    std::string file; // -hff
+
+    bool named() const {
+        return !path.empty() || !repo.empty() || !file.empty();
+    }
+    std::string flags() const {
+        std::string s = !path.empty()   ? "-m " + path
+                        : !repo.empty() ? "-hf " + repo
+                                        : std::string();
+        if (!file.empty()) s += (s.empty() ? "-hff " : " -hff ") + file;
+        return s;
+    }
+};
+
 // Turns std::cout off while it lives.
 class CoutOff {
   public:
@@ -294,10 +319,28 @@ class CoutOff {
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);
 
+    // The user's arguments are argv[user_begin, user_end). cosmo_args puts
+    // them after /zip/.args, or where .args has "...". A first call with a
+    // marker in their place tells where they land.
+    int user_begin = 1;
+    int user_end = argc;
 #ifdef COSMOCC
-    argc = cosmo_args("/zip/.args", &argv);
+    {
+        static char marker[] = "\001agentfile: the user's arguments\001";
+        char *probe_argv[] = {argv[0], marker, nullptr};
+        char **probe = probe_argv;
+        int probe_argc = cosmo_args("/zip/.args", &probe);
+        for (int i = 1; i < probe_argc; ++i)
+            if (std::strcmp(probe[i], marker) == 0) user_begin = i;
+        user_end = user_begin + argc - 1;
+        argc = cosmo_args("/zip/.args", &argv);
+    }
 #endif
+    auto source_of = [&](int i) {
+        return i < user_begin ? kAgent : i < user_end ? kUser : kAgentLocked;
+    };
 
+    ModelChoice models[3]; // by Source
     std::string model_path;
     std::string hf_repo;
     std::string hf_file;
@@ -320,9 +363,8 @@ int main(int argc, char **argv) {
     if (const char *env = std::getenv("SEARXNG_URL")) searxng_url = env;
     if (const char *env = std::getenv("HF_TOKEN")) hf_token = env;
 
-    // The last flag wins and every mode flag has an inverse, so a packaged
-    // agent's defaults (/zip/.args, which cosmo_args puts first) can always
-    // be overridden.
+    // The last flag wins and every mode flag has an inverse, so the user
+    // overrides a packaged agent's defaults.
     auto need_value = [&](int &i) -> const char * {
         if (i + 1 >= argc) {
             fprintf(stderr, "agentfile: %s requires a value\n", argv[i]);
@@ -348,20 +390,22 @@ int main(int argc, char **argv) {
         return static_cast<int>(v);
     };
     for (int i = 1; i < argc; ++i) {
-        // -m and -hf name the model, so each replaces the other (-m also
-        // drops -hf's -hff).
+        const Source source = source_of(i);
+        ModelChoice &model = models[source];
+        // Within one source, -m and -hf replace each other (-m also drops
+        // -hff), and -hff goes with that source's -hf in either order.
         if (std::strcmp(argv[i], "-m") == 0) {
-            model_path = need_value(i);
-            hf_repo.clear();
-            hf_file.clear();
+            model.path = need_value(i);
+            model.repo.clear();
+            model.file.clear();
         } else if (std::strcmp(argv[i], "-hf") == 0 ||
                    std::strcmp(argv[i], "-hfr") == 0 ||
                    std::strcmp(argv[i], "--hf-repo") == 0) {
-            hf_repo = need_value(i);
-            model_path.clear();
+            model.repo = need_value(i);
+            model.path.clear();
         } else if (std::strcmp(argv[i], "-hff") == 0 ||
                    std::strcmp(argv[i], "--hf-file") == 0) {
-            hf_file = need_value(i);
+            model.file = need_value(i);
         } else if (std::strcmp(argv[i], "-hft") == 0 ||
                    std::strcmp(argv[i], "--hf-token") == 0) {
             hf_token = need_value(i);
@@ -435,6 +479,30 @@ int main(int argc, char **argv) {
         }
     }
 
+    // The model: the last source that names one chooses it as a whole.
+    const ModelChoice *chosen = nullptr;
+    for (const auto &m : models)
+        if (m.named()) chosen = &m;
+    if (chosen) {
+        model_path = chosen->path;
+        hf_repo = chosen->repo;
+        hf_file = chosen->file;
+    }
+    if (!hf_file.empty() && hf_repo.empty()) {
+        if (chosen == &models[kUser] && chosen->path.empty() &&
+            !models[kAgent].repo.empty()) {
+            fprintf(stderr,
+                    "agentfile: -hff needs -hf, the repository it is in: a "
+                    "model on the command line replaces this agent's (%s) "
+                    "as a whole\n",
+                    agentfile::terminal_text(models[kAgent].flags()).c_str());
+        } else {
+            fprintf(stderr,
+                    "agentfile: -hff needs -hf, the repository it is in\n");
+        }
+        return 1;
+    }
+
     // No -p and stdin is piped: the pipe is the prompt.
     if (prompt.empty() && !isatty(STDIN_FILENO)) {
         if (!slurp(stdin, prompt)) {
@@ -446,10 +514,6 @@ int main(int argc, char **argv) {
             prompt.pop_back();
     }
 
-    if (!hf_file.empty() && hf_repo.empty()) {
-        fprintf(stderr, "agentfile: -hff needs -hf, the repository it is in\n");
-        return 1;
-    }
     if ((model_path.empty() && hf_repo.empty()) || prompt.empty()) {
         print_usage(argv[0], searxng_url);
         return 1;

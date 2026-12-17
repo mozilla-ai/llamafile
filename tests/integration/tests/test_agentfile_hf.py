@@ -28,6 +28,7 @@ import shutil
 import socket
 import subprocess
 import threading
+import zipfile
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -249,9 +250,9 @@ def closed_port_url() -> str:
         return f"http://127.0.0.1:{s.getsockname()[1]}"
 
 
-def agentfile_cmd(args) -> list:
+def agentfile_cmd(args, exe: str | None = None) -> list:
     # APE binaries need a shell launcher on macOS (kernel rejects the format).
-    return [*(["sh"] if os.name != "nt" else []), EXE, *args]
+    return [*(["sh"] if os.name != "nt" else []), exe or EXE, *args]
 
 
 def agentfile_env(cache: Path, endpoint: str | None, env=None) -> dict:
@@ -269,8 +270,9 @@ def agentfile_env(cache: Path, endpoint: str | None, env=None) -> dict:
     return full_env
 
 
-def run_agentfile(args, cache: Path, endpoint: str | None, env=None) -> subprocess.CompletedProcess:
-    return subprocess.run(agentfile_cmd(args), capture_output=True, text=True,
+def run_agentfile(args, cache: Path, endpoint: str | None, env=None,
+                  exe: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(agentfile_cmd(args, exe), capture_output=True, text=True,
                           stdin=subprocess.DEVNULL, cwd=cache.parent,
                           env=agentfile_env(cache, endpoint, env), timeout=RUN_TIMEOUT)
 
@@ -506,7 +508,7 @@ def test_no_offline_undoes_offline(fresh, tmp_path):
     assert fresh.downloads() == ["pick-Q4_K_M.gguf"], _dump(proc, fresh)
 
 
-# -m and -hf replace each other, so a packaged agent's model can be swapped.
+# -m and -hf replace each other, whichever comes later.
 def test_later_m_replaces_hf(fresh, tmp_path):
     missing = tmp_path / "missing.gguf"
     proc = run_agentfile(["-hf", "test/pick-GGUF", "-hff", "extra/pick-IQ2_XS.gguf",
@@ -539,6 +541,52 @@ def test_unwritable_record_path_fails_before_download(fresh, tmp_path, flag):
     assert proc.returncode == 3, _dump(proc, fresh)
     assert f"{flag}: cannot open {cosmo_path(path)}" in proc.stderr, _dump(proc, fresh)
     assert fresh.downloads() == [], _dump(proc, fresh)
+
+
+# --- packaged agents ----------------------------------------------------------
+
+def packaged_agent(tmp_path: Path, args_lines) -> str:
+    """A copy of agentfile with `args_lines` as its /zip/.args."""
+    agent = tmp_path / ("agent.exe" if os.name == "nt" else "agent")
+    shutil.copyfile(EXE, agent)
+    agent.chmod(0o755)
+    with zipfile.ZipFile(agent, "a") as z:
+        z.writestr(".args", "".join(f"{line}\n" for line in args_lines))
+    return str(agent)
+
+
+AGENTS_MODEL = ["-hf", "test/pick-GGUF", "-hff", "extra/pick-IQ2_XS.gguf"]
+
+
+# A packaged agent's model is a default. A model on the command line
+# replaces it as a whole, its -hff included, with the flags in any order.
+@pytest.mark.parametrize("args,wanted", [
+    ([], "extra/pick-IQ2_XS.gguf"),
+    (["-hf", "test/pick-GGUF:Q8_0"], "pick-Q8_0.gguf"),
+    (["-hff", "pick-Q8_0.gguf", "-hf", "test/pick-GGUF"], "pick-Q8_0.gguf"),
+], ids=["agents", "hf", "hf-file-first"])
+def test_model_on_command_line_replaces_agents(fresh, tmp_path, args, wanted):
+    agent = packaged_agent(tmp_path, AGENTS_MODEL)
+    proc = run_agentfile([*args, "-p", PROMPT], tmp_path / "hub", fresh.url, exe=agent)
+    assert fresh.downloads() == [wanted], _dump(proc, fresh)
+
+
+def test_local_model_replaces_agents(fresh, tmp_path):
+    agent = packaged_agent(tmp_path, AGENTS_MODEL)
+    proc = run_agentfile(["-m", MODEL, "-p", PROMPT], tmp_path / "hub", fresh.url,
+                         exe=agent)
+    assert proc.returncode == 0, _dump(proc, fresh)
+    assert fresh.requests == [], _dump(proc, fresh)
+
+
+def test_hf_file_alone_does_not_keep_agents_repository(fresh, tmp_path):
+    agent = packaged_agent(tmp_path, AGENTS_MODEL)
+    proc = run_agentfile(["-hff", "pick-Q8_0.gguf", "-p", PROMPT], tmp_path / "hub",
+                         fresh.url, exe=agent)
+    assert proc.returncode == 1, _dump(proc, fresh)
+    assert ("replaces this agent's (-hf test/pick-GGUF -hff extra/pick-IQ2_XS.gguf)"
+            in proc.stderr), _dump(proc, fresh)
+    assert fresh.requests == [], _dump(proc, fresh)
 
 
 # --- progress -------------------------------------------------------------------
