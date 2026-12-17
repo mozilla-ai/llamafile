@@ -58,7 +58,9 @@ runs load it from the cache.
 - With the answer piped, the download progress shows on stderr; on a
   terminal, llama.cpp draws its own progress bar. `--quiet` shows
   neither.
-- `-m` and `-hf` replace each other: the later one wins.
+- The model is chosen as a whole: `-m`, or `-hf` with its quant or
+  `-hff`. On one command line the later of `-m` and `-hf` wins, and
+  `-hff` goes with `-hf` in either order.
 
 ## Tools
 
@@ -85,8 +87,9 @@ The tools (run `agentfile -h` to see this list live):
 
 "Asks first" tools print the exact call and wait for your `y` before
 running. `--yes` turns the prompts off for unattended runs (each call is
-still logged, one line each); `--confirm` turns them back on, which
-matters for packaged agents that bake in `--yes`.
+still logged, one line each); `--confirm` turns them back on. Only you
+can pass `--yes`: a packaged agent that has it in its `.args` refuses to
+run.
 
 Most tools are llama.cpp's own [built-in tools](built-in-tools.md), so
 they behave exactly as they do in llama-server. `get_datetime`,
@@ -126,6 +129,45 @@ docker). `http_fetch` and `web_search` still connect from this host.
   useful to see where a slow run spent its time.
 
 Both are off unless asked for, and both overwrite their file.
+
+## Packaged agents
+
+An agent can be packaged as a single file: a copy of `agentfile` with a
+system prompt, maybe the model, and its default flags (`.args`, one
+argument per line) added to it with `zipalign` (see
+[Creating llamafiles](creating_llamafiles.md)):
+
+```sh
+cp agentfile my-agent
+zipalign -j0 my-agent model.gguf system.md .args
+# .args:
+#   -m
+#   /zip/model.gguf
+#   --system-file
+#   /zip/system.md
+#   --tools
+#   read_only
+```
+
+With `-hf USER/MODEL:QUANT` in `.args` instead of `-m /zip/model.gguf`,
+the model stays out of the file and is downloaded on the first run.
+
+The flags in `.args` are defaults: your own flags come after them, so
+yours win. A model you give replaces the agent's as a whole, so the same
+agent runs with another model, local or from Hugging Face:
+
+```sh
+./my-agent -p "..."                                      # the agent's model
+./my-agent -m other.gguf -p "..."                        # a local one
+./my-agent -hf ggml-org/Qwen3-4B-GGUF:Q8_0 -p "..."       # one from Hugging Face
+```
+
+If `.args` has a line `...`, your flags go there instead, and the
+lines after it win over yours: the agent fixes those settings. Each
+time one of them overrides a flag you gave, agentfile says so on stderr
+(`agentfile: this agent always uses --tools read_only; your --tools all
+is ignored`), even with `--quiet`. `--yes` is never taken from `.args`,
+before or after `...`.
 
 ## Useful flags
 

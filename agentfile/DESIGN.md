@@ -121,12 +121,13 @@ of it could go upstream:
   the KV prefix carries over. `--max-iterations` is a per-turn budget.
 - Parsing is **last-wins**, and every mode flag has an inverse
   (`--confirm` for `--yes`, `--no-interactive`, `--no-think`), so
-  packaged `.args` defaults (prepended by `cosmo_args`) can always be
-  overridden.
+  packaged `.args` defaults (prepended by `cosmo_args`) can be
+  overridden, except what `.args` fixes after `...` (see Packaging).
 - `--system-file PATH` reads the system prompt from a file, `/zip/` paths
-  included.
+  included. It and `-s` set the same prompt; only the winner's file is
+  read, after parsing.
 - The model comes from `-m PATH` or `-hf REPO[:QUANT]` (with `-hff`,
-  `-hft`, `--offline`); the later of `-m` and `-hf` wins. For `-hf`,
+  `-hft`, `--offline`); see Packaging for which one wins. For `-hf`,
   agentfile fills in the few `common_params` fields llama.cpp's model
   handler reads, with the mmproj left out (agent.cpp is text-only). The
   handler's two steps are split around the record files:
@@ -291,11 +292,30 @@ o//third_party/zipalign/zipalign -j0 my-agent model.gguf system.md .args
 
 Or leave the model out of the binary: with `-hf USER/MODEL:QUANT` in
 `.args` in place of `-m /zip/model.gguf`, the agent downloads it on its
-first run (and a user can still swap it with `-m` or `-hf`).
+first run.
+
+`cosmo_args` puts the user's arguments after `.args`, or in place of a
+`...` line, so what `.args` sets before `...` is a default and what it
+sets after `...` is fixed. agentfile finds the user's arguments with a
+first `cosmo_args` call that has a marker in their place, and so knows
+each argument's source: the agent's defaults, the user, or the agent's
+fixed settings. Then:
+
+- The model is chosen as a whole by the last source that names one:
+  `-m`, or `-hf` with its quant or `-hff`. Within one source the later of
+  `-m` and `-hf` wins and `-hff` goes with `-hf` in either order. So a
+  user's `-hf` drops the agent's `-hff`, and a user's `-hff` alone is an
+  error rather than a file looked up in the agent's repository.
+- A fixed setting that overrides a user's flag is reported on stderr,
+  even with `--quiet`: `...` must not be a silent way to take a choice
+  away from the user.
+- `--yes` from `.args`, in either place, is refused (exit 1): a packaged
+  agent must not pre-authorize destructive tools.
 
 `--session` and `--trace` stay off in `.args`: recording is the user's
-opt-in. **Never** put `--yes` in `.args`: a packaged agent must not
-silently pre-authorize destructive tools.
+opt-in. There are no inverse flags for settings that have no off value
+(`--session`, `--quiet`, ...): an agent with other defaults is rebuilt,
+which is one `zipalign` call.
 
 ## Roadmap
 
