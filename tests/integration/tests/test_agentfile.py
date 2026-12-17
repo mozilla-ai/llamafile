@@ -543,6 +543,23 @@ def test_unwritable_record_path_fails_before_load(tmp_path, flag):
     assert "load model" not in run.proc.stderr, _dump(run)
 
 
+# -s and --system-file set the same prompt: the later one wins, and an
+# overridden file is not read.
+def test_overridden_system_file_is_not_read(tmp_path):
+    run = run_agentfile("Reply with OK.", "none", tmp_path,
+                        extra=["--system-file", str(tmp_path / "missing.md"),
+                               "-s", "Answer briefly."])
+    assert run.proc.returncode == 0, _dump(run)
+
+
+def test_missing_system_file_fails(tmp_path):
+    missing = tmp_path / "missing.md"
+    run = run_agentfile("Reply with OK.", "none", tmp_path,
+                        extra=["-s", "Answer briefly.", "--system-file", str(missing)])
+    assert run.proc.returncode == 1, _dump(run)
+    assert f"--system-file: cannot open {cosmo_path(missing)}" in run.proc.stderr, _dump(run)
+
+
 # --- -v / -vv ---------------------------------------------------------------
 
 # llama.cpp's own log was silenced at every verbosity, so -v could not show

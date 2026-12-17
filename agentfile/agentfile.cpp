@@ -372,6 +372,7 @@ int main(int argc, char **argv) {
     std::string prompt;
     std::string instructions =
         "You are a helpful assistant. Answer concisely.";
+    std::optional<std::string> system_file; // read once the flags are parsed
     bool always_yes = false;
     bool interactive = false;
     bool think = false;
@@ -447,22 +448,9 @@ int main(int argc, char **argv) {
             n_ctx = need_count(i);
         } else if (std::strcmp(argv[i], "-s") == 0) {
             instructions = need_value(i);
+            system_file.reset();
         } else if (std::strcmp(argv[i], "--system-file") == 0) {
-            const char *path = need_value(i);
-            FILE *f = fopen(path, "r");
-            if (!f) {
-                fprintf(stderr, "agentfile: --system-file: cannot open %s\n",
-                        path);
-                return 1;
-            }
-            instructions.clear();
-            bool ok = slurp(f, instructions);
-            fclose(f);
-            if (!ok) {
-                fprintf(stderr, "agentfile: --system-file: error reading %s\n",
-                        path);
-                return 1;
-            }
+            system_file = need_value(i);
         } else if (std::strcmp(argv[i], "--tools") == 0) {
             tools_spec = need_value(i);
         } else if (std::strcmp(argv[i], "--searxng-url") == 0) {
@@ -562,6 +550,23 @@ int main(int argc, char **argv) {
                     "agentfile: -hff needs -hf, the repository it is in\n");
         }
         return 1;
+    }
+
+    if (system_file) {
+        FILE *f = fopen(system_file->c_str(), "r");
+        if (!f) {
+            fprintf(stderr, "agentfile: --system-file: cannot open %s\n",
+                    system_file->c_str());
+            return 1;
+        }
+        instructions.clear();
+        bool ok = slurp(f, instructions);
+        fclose(f);
+        if (!ok) {
+            fprintf(stderr, "agentfile: --system-file: error reading %s\n",
+                    system_file->c_str());
+            return 1;
+        }
     }
 
     // No -p and stdin is piped: the pipe is the prompt.
