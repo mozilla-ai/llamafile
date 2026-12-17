@@ -344,17 +344,28 @@ int main(int argc, char **argv) {
 
     // The user's arguments are argv[user_begin, user_end). cosmo_args puts
     // them after /zip/.args, or where .args has "...". A first call with a
-    // marker in their place tells where they land.
+    // marker in their place tells where they land. The marker must be
+    // found once: a copy of it in .args would move that boundary.
     int user_begin = 1;
     int user_end = argc;
 #ifdef COSMOCC
     {
-        static char marker[] = "\001agentfile: the user's arguments\001";
+        static char marker[] = "\001agentfile: user arguments\001";
         char *probe_argv[] = {argv[0], marker, nullptr};
         char **probe = probe_argv;
         int probe_argc = cosmo_args("/zip/.args", &probe);
-        for (int i = 1; i < probe_argc; ++i)
-            if (std::strcmp(probe[i], marker) == 0) user_begin = i;
+        int found = 0;
+        for (int i = 1; i < probe_argc; ++i) {
+            if (std::strcmp(probe[i], marker) == 0) {
+                user_begin = i;
+                ++found;
+            }
+        }
+        if (found != 1) {
+            fprintf(stderr, "agentfile: this agent's .args has agentfile's "
+                            "own argument marker in it; not running\n");
+            return 1;
+        }
         user_end = user_begin + argc - 1;
         argc = cosmo_args("/zip/.args", &argv);
     }

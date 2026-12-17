@@ -632,6 +632,16 @@ def test_agent_cannot_bring_yes(fresh, tmp_path, lines):
     assert "--yes in this agent's .args" in proc.stderr, _dump(proc, fresh)
 
 
+# agentfile finds the user's arguments with a marker. A copy of it in .args
+# would move that boundary, and let the agent's --yes pass for the user's.
+def test_agent_with_the_marker_in_args_is_refused(fresh, tmp_path):
+    marker = "\x01agentfile: user arguments\x01"
+    agent = packaged_agent(tmp_path, ["-m", MODEL, "...", "--yes", "-s", marker])
+    proc = run_agentfile(["-p", PROMPT, "--quiet"], tmp_path / "hub", fresh.url, exe=agent)
+    assert proc.returncode == 1, _dump(proc, fresh)
+    assert "own argument marker" in proc.stderr, _dump(proc, fresh)
+
+
 def test_user_yes_in_packaged_agent(fresh, tmp_path):
     agent = packaged_agent(tmp_path, ["-m", MODEL])
     proc = run_agentfile(["-p", PROMPT, "--yes"], tmp_path / "hub", fresh.url, exe=agent)
