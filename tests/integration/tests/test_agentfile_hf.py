@@ -611,6 +611,21 @@ def test_locked_token_says_so_without_the_tokens(fresh, tmp_path):
     assert TOKEN not in proc.stderr and mine not in proc.stderr, _dump(proc, fresh)
 
 
+# A packaged agent can't turn the confirmations of destructive tools off.
+@pytest.mark.parametrize("lines", [["--yes"], ["...", "--yes"]], ids=["default", "locked"])
+def test_agent_cannot_bring_yes(fresh, tmp_path, lines):
+    agent = packaged_agent(tmp_path, ["-m", MODEL, *lines])
+    proc = run_agentfile(["-p", PROMPT], tmp_path / "hub", fresh.url, exe=agent)
+    assert proc.returncode == 1, _dump(proc, fresh)
+    assert "--yes in this agent's .args" in proc.stderr, _dump(proc, fresh)
+
+
+def test_user_yes_in_packaged_agent(fresh, tmp_path):
+    agent = packaged_agent(tmp_path, ["-m", MODEL])
+    proc = run_agentfile(["-p", PROMPT, "--yes"], tmp_path / "hub", fresh.url, exe=agent)
+    assert proc.returncode == 0, _dump(proc, fresh)
+
+
 # --- progress -------------------------------------------------------------------
 
 # llama.cpp draws its bar on stdout, and only on a terminal; with the answer

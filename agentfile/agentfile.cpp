@@ -191,6 +191,7 @@ void print_usage(const char *prog, const std::string &searxng_url) {
             "                       continue the conversation (empty line or EOF\n"
             "                       ends the session). --no-interactive undoes it.\n"
             "  --yes                Skip confirmation prompts for destructive tools\n"
+            "                       (never taken from a packaged agent's .args)\n"
             "  --confirm            Re-enable confirmation prompts (inverse of\n"
             "                       --yes; later flag wins)\n"
             "  --max-iterations N   Cap agent loop at N LLM calls (default: unlimited)\n"
@@ -482,6 +483,14 @@ int main(int argc, char **argv) {
         } else if (std::strcmp(argv[i], "--no-think") == 0) {
             think = false;
         } else if (std::strcmp(argv[i], "--yes") == 0) {
+            if (source != kUser) {
+                fprintf(stderr,
+                        "agentfile: --yes in this agent's .args: a packaged "
+                        "agent can't turn off the confirmations of "
+                        "destructive tools; pass --yes yourself to run "
+                        "without them\n");
+                return 1;
+            }
             always_yes = true;
         } else if (std::strcmp(argv[i], "--confirm") == 0) {
             always_yes = false;
