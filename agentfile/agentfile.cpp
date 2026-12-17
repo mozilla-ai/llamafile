@@ -34,6 +34,7 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -298,6 +299,27 @@ struct ModelChoice {
     }
 };
 
+// The setting a flag sets, for flags that share one.
+const char *setting_of(const char *flag) {
+    static const std::map<std::string, const char *> shared = {
+        {"-m", "model"},          {"-hf", "model"},
+        {"-hfr", "model"},        {"--hf-repo", "model"},
+        {"-hff", "model"},        {"--hf-file", "model"},
+        {"-hft", "hf-token"},     {"--hf-token", "hf-token"},
+        {"--offline", "offline"}, {"--no-offline", "offline"},
+        {"-c", "ctx-size"},       {"--ctx-size", "ctx-size"},
+        {"-s", "system"},         {"--system-file", "system"},
+        {"-i", "interactive"},    {"--interactive", "interactive"},
+        {"--no-interactive", "interactive"},
+        {"--think", "think"},     {"--no-think", "think"},
+        {"--yes", "confirm"},     {"--confirm", "confirm"},
+        {"--quiet", "verbosity"}, {"-v", "verbosity"},
+        {"--verbose", "verbosity"}, {"-vv", "verbosity"},
+    };
+    auto it = shared.find(flag);
+    return it != shared.end() ? it->second : flag;
+}
+
 // Turns std::cout off while it lives.
 class CoutOff {
   public:
@@ -364,7 +386,8 @@ int main(int argc, char **argv) {
     if (const char *env = std::getenv("HF_TOKEN")) hf_token = env;
 
     // The last flag wins and every mode flag has an inverse, so the user
-    // overrides a packaged agent's defaults.
+    // overrides a packaged agent's defaults, except what follows "..." in
+    // its .args: that wins, and the user is told.
     auto need_value = [&](int &i) -> const char * {
         if (i + 1 >= argc) {
             fprintf(stderr, "agentfile: %s requires a value\n", argv[i]);
@@ -389,7 +412,10 @@ int main(int argc, char **argv) {
         }
         return static_cast<int>(v);
     };
+    std::map<std::string, std::string> user_set;   // setting -> flags
+    std::map<std::string, std::string> locked_set; // setting -> flags
     for (int i = 1; i < argc; ++i) {
+        const int at = i;
         const Source source = source_of(i);
         ModelChoice &model = models[source];
         // Within one source, -m and -hf replace each other (-m also drops
@@ -477,6 +503,32 @@ int main(int argc, char **argv) {
             print_usage(argv[0], searxng_url);
             return 1;
         }
+        if (source != kAgent) {
+            std::string flags = argv[at];
+            for (int k = at + 1; k <= i; ++k)
+                flags += std::string(" ") + argv[k];
+            (source == kUser ? user_set : locked_set)[setting_of(argv[at])] =
+                flags;
+        }
+    }
+
+    // What follows "..." in a packaged agent's .args wins over the user's
+    // flags for the same setting; say so for each one it overrides.
+    for (const auto &[setting, mine] : user_set) {
+        auto it = locked_set.find(setting);
+        if (it == locked_set.end()) continue;
+        bool model = setting == "model";
+        std::string ours = model ? models[kAgentLocked].flags() : it->second;
+        std::string theirs = model ? models[kUser].flags() : mine;
+        if (ours == theirs) continue;
+        if (setting == "hf-token") { // a secret: never shown
+            fprintf(stderr, "agentfile: this agent always uses its own "
+                            "Hugging Face token; yours is ignored\n");
+            continue;
+        }
+        fprintf(stderr, "agentfile: this agent always uses %s; your %s is ignored\n",
+                agentfile::terminal_text(ours).c_str(),
+                agentfile::terminal_text(theirs).c_str());
     }
 
     // The model: the last source that names one chooses it as a whole.

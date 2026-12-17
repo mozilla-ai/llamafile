@@ -589,6 +589,28 @@ def test_hf_file_alone_does_not_keep_agents_repository(fresh, tmp_path):
     assert fresh.requests == [], _dump(proc, fresh)
 
 
+# What follows "..." in .args wins over the user's flags, and the user is
+# told, even with --quiet.
+def test_locked_model_wins_and_says_so(fresh, tmp_path):
+    agent = packaged_agent(tmp_path, ["...", "-hf", "test/pick-GGUF"])
+    proc = run_agentfile(["-m", MODEL, "-p", PROMPT, "--quiet"], tmp_path / "hub",
+                         fresh.url, exe=agent)
+    assert fresh.downloads() == ["pick-Q4_K_M.gguf"], _dump(proc, fresh)
+    assert (f"agentfile: this agent always uses -hf test/pick-GGUF; your -m "
+            f"{cosmo_path(MODEL)} is ignored") in proc.stderr, _dump(proc, fresh)
+
+
+# A fixed token is reported too, without either value.
+def test_locked_token_says_so_without_the_tokens(fresh, tmp_path):
+    mine = "hf_" + "Z9y8X7w6V5" * 4
+    agent = packaged_agent(tmp_path, ["...", "-hft", TOKEN])
+    proc = run_agentfile(["-hf", "test/pick-GGUF", "-hft", mine, "-p", PROMPT],
+                         tmp_path / "hub", fresh.url, exe=agent)
+    assert "this agent always uses its own Hugging Face token" in proc.stderr, \
+        _dump(proc, fresh)
+    assert TOKEN not in proc.stderr and mine not in proc.stderr, _dump(proc, fresh)
+
+
 # --- progress -------------------------------------------------------------------
 
 # llama.cpp draws its bar on stdout, and only on a terminal; with the answer
