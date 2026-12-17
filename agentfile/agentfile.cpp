@@ -408,6 +408,17 @@ int main(int argc, char **argv) {
         }
         return argv[++i];
     };
+    // A model or file name: an empty one would leave the model to another
+    // source without a word.
+    auto need_name = [&](int &i) -> const char * {
+        const char *flag = argv[i];
+        const char *s = need_value(i);
+        if (!*s) {
+            fprintf(stderr, "agentfile: %s: empty value\n", flag);
+            exit(1);
+        }
+        return s;
+    };
     // 0 means "no limit" for -c and --max-iterations, so a typo must fail
     // instead of becoming 0, as it would with atoi().
     auto need_count = [&](int &i) -> int {
@@ -434,17 +445,17 @@ int main(int argc, char **argv) {
         // Within one source, -m and -hf replace each other (-m also drops
         // -hff), and -hff goes with that source's -hf in either order.
         if (std::strcmp(argv[i], "-m") == 0) {
-            model.path = need_value(i);
+            model.path = need_name(i);
             model.repo.clear();
             model.file.clear();
         } else if (std::strcmp(argv[i], "-hf") == 0 ||
                    std::strcmp(argv[i], "-hfr") == 0 ||
                    std::strcmp(argv[i], "--hf-repo") == 0) {
-            model.repo = need_value(i);
+            model.repo = need_name(i);
             model.path.clear();
         } else if (std::strcmp(argv[i], "-hff") == 0 ||
                    std::strcmp(argv[i], "--hf-file") == 0) {
-            model.file = need_value(i);
+            model.file = need_name(i);
         } else if (std::strcmp(argv[i], "-hft") == 0 ||
                    std::strcmp(argv[i], "--hf-token") == 0) {
             hf_token = need_value(i);

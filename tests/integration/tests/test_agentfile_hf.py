@@ -601,6 +601,16 @@ def test_hf_file_alone_does_not_keep_agents_repository(fresh, tmp_path):
     assert fresh.requests == [], _dump(proc, fresh)
 
 
+# An empty model or file name is an error, not a way back to the agent's.
+@pytest.mark.parametrize("flag", ["-m", "-hf", "-hff"])
+def test_empty_model_name_is_refused(fresh, tmp_path, flag):
+    agent = packaged_agent(tmp_path, AGENTS_MODEL)
+    proc = run_agentfile([flag, "", "-p", PROMPT], tmp_path / "hub", fresh.url, exe=agent)
+    assert proc.returncode == 1, _dump(proc, fresh)
+    assert f"{flag}: empty value" in proc.stderr, _dump(proc, fresh)
+    assert fresh.requests == [], _dump(proc, fresh)
+
+
 # What follows "..." in .args wins over the user's flags, and the user is
 # told, even with --quiet.
 def test_locked_model_wins_and_says_so(fresh, tmp_path):
