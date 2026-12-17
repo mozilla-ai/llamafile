@@ -136,8 +136,9 @@ An agent can be packaged as a single file: a copy of `agentfile` with a
 system prompt, maybe the model, and its default flags (`.args`) added
 to it with `zipalign` (see [Creating llamafiles](creating_llamafiles.md)).
 `.args` is split like a shell command line: quote an argument that has
-spaces or backslashes (`-s 'Answer in French.'`), and `#` starts a
-comment.
+spaces (`-s 'Answer in French.'`), use single quotes for one that has
+backslashes (anywhere else `\` starts an escape, as in C), and `#`
+starts a comment.
 
 ```sh
 cp agentfile my-agent
