@@ -554,13 +554,16 @@ def test_unwritable_record_path_fails_before_download(fresh, tmp_path, flag):
 
 # --- packaged agents ----------------------------------------------------------
 
-def packaged_agent(tmp_path: Path, args_lines) -> str:
-    """A copy of agentfile with `args_lines` as its /zip/.args."""
+def packaged_agent(tmp_path: Path, args) -> str:
+    """A copy of agentfile with `args` as its /zip/.args. cosmo_args splits
+    .args like a shell, so each argument but "..." is single-quoted (a
+    Windows path keeps its backslashes)."""
+    assert not any("'" in a for a in args)
     agent = tmp_path / ("agent.exe" if os.name == "nt" else "agent")
     shutil.copyfile(EXE, agent)
     agent.chmod(0o755)
     with zipfile.ZipFile(agent, "a") as z:
-        z.writestr(".args", "".join(f"{line}\n" for line in args_lines))
+        z.writestr(".args", "".join(a + "\n" if a == "..." else f"'{a}'\n" for a in args))
     return str(agent)
 
 

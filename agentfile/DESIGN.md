@@ -282,7 +282,7 @@ binary:
 ```
 cp o//agentfile/agentfile my-agent
 o//third_party/zipalign/zipalign -j0 my-agent model.gguf system.md .args
-# .args, one argument per line:
+# .args, split like a shell command line (quote what has spaces):
 #   -m /zip/model.gguf
 #   --system-file /zip/system.md
 #   --tools read_file,grep_search,web_search
