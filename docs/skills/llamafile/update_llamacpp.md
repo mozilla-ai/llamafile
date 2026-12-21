@@ -245,13 +245,22 @@ hardware/platforms and report them in the PR:
 - [ ] macOS Metal runtime compile + run — first bump the llamafile version or
       `rm -rf ~/.llamafile/v/<VERSION>`, else you test a **stale cached Metal
       dylib** from before the bump (looks like a Metal regression; see
-      testing.md "stale per-version cache")
+      testing.md "stale per-version cache"). In-session, run with `HOME` set to
+      an empty scratch directory instead (one per build when comparing against
+      a baseline binary of the same llamafile version)
 - [ ] Web UI serves — **host-checkable, do it in-session**: `llama-server` starts
       in *router mode with no model*, so launch it and `curl` the routes. `GET /`
       → 200 `index.html`; the hashed bundles under `/_app/immutable/...` (read the
       paths out of `index.html` — they're content-hashed, not `/bundle.js`) → 200.
       With a gzip build (`llama_ui_use_gzip()`), send `Accept-Encoding: gzip` or
       assets return **415**, and expect `Content-Encoding: gzip` on the response.
+- [ ] Server shutdown — **host-checkable**: once `/health` answers 200, `SIGINT`
+      and `SIGTERM` each end `llamafile --server` with exit code 0. Start the
+      server in the foreground of a script, or reset the disposition first
+      (`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' ...`): a shell without job
+      control starts `&` jobs with `SIGINT` ignored, so the server ignores it
+      until it installs its own handlers after the model load, which looks like
+      a hang
 - [ ] Long-run stability (the `cv.wait` / futex class only shows after hours)
 
 **Reconciled a GPU-only patch?** The host build compiles none of the GPU backends
@@ -281,11 +290,21 @@ to surface during your testing:
     reach): v1.1.1 needed `server-stream.cpp` and `server-task.cpp` there.
   - **GPU runtime build scripts** — the host build never exercises them (GPU DSOs
     compile at runtime on the target). The cuda/rocm scripts collect sources by
-    glob (`collect_gpu_sources` over `ggml-cuda/*.cu`) and `vulkan.sh` globs
-    `*.comp`, so *top-level* sources are auto-picked — but verify the glob still
-    covers any new **subdir** / non-globbed path, and mirror anything explicit
-    into `build-functions.sh`, `cuda.sh`/`.bat`, `rocm.sh`/`.bat`,
-    `vulkan.sh`/`.bat`, and the Metal runtime-compile bundle.
+    glob (`collect_gpu_sources` over `ggml-cuda/*.cu`) and `vulkan.sh`/`.bat`
+    glob `ggml-vulkan/*.cpp`, so *top-level* sources are auto-picked — but
+    verify the glob still covers any new **subdir** / non-globbed path, and
+    mirror anything explicit into `build-functions.sh`, `cuda.sh`/`.bat`,
+    `rocm.sh`/`.bat`, `vulkan.sh`/`.bat`, and the Metal runtime-compile bundle
+    (`LLAMAFILE_METAL_SOURCES` in `llamafile/BUILD.mk` plus the yoinks and the
+    source table in `llamafile/metal.c`: v1.2.0 added two `fa_*_f8_e4m3.metal`
+    kernels, and a missing one fails the Metal compile on the user's machine).
+    The Vulkan scripts are a hand translation of
+    `ggml/src/ggml-vulkan/CMakeLists.txt`: since v1.2.0 the module compiles its
+    shaders at run time, so they build the pinned Shaderc
+    (`ggml-vulkan/cmake/shaderc`), run `vulkan-shaders-gen` for the variant
+    recipes and `cmake/embed-shader-sources.cmake` for the GLSL sources, and
+    link `shaderc_combined` into the module (see building.md). Diff that
+    `CMakeLists.txt` and `cmake/` against the old tag on every bump.
     Flash attention is the one CMake-generated piece: `fattn.cu` tests a
     `GGML_CUDA_FA_<K>_<V>` macro for **every** K/V type pair, which upstream's
     `ggml_cuda_fattn_instances()` in `ggml/cmake/common.cmake` defines from its
@@ -306,6 +325,30 @@ to surface during your testing:
     server's mmproj `--fit` reservation does). llamafile loads its GPU module
     after the built-in CPU backend, so `llamafile/gpu_backend.c` moves the CPU
     backend behind it. If the constructor's order changes, change the helper.
+- **Upstream splits a patched file.** The patch then conflicts or finds no
+  file, and its hunks have to follow the code: grep the new tree for the
+  function the hunk touched. v1.2.0 split `ggml-cuda/common.cuh` (into
+  `common-arch.cuh`, `common-context.cuh` and others) and `mmq.cuh`
+  (`mmq-config.cuh`), and moved the matmul dispatch from `ggml-cuda.cu` to
+  `mm.cu`. `generate-patches` writes a patch per modified file, so the split
+  shows up as new patch files plus stale ones: `git rm` every patch whose
+  target file no longer carries a change, and move its README row.
+- **Platform macros under cosmocc.** cosmocc 5.1.0 defines `__unix__` and
+  `__COSMOPOLITAN__`, and none of `__linux__`, `__APPLE__`, `_WIN32`. An
+  upstream feature gated on the last three silently compiles to its fallback
+  (v1.2.0: the MoE cache's direct-I/O reader), and a `__unix__` branch is the
+  one llamafile runs on Windows too (v1.2.0: the server's signal handling).
+  Grep the upstream diff for new `#if` platform gates and decide each one.
+- **`stbi_*` symbols.** `llamafile/image.cpp` calls the stb_image API and
+  resolves it to whatever mtmd links: `mtmd-helper.cpp`'s
+  `STB_IMAGE_IMPLEMENTATION` through v1.1.1, Wuffs' stb drop-in
+  (`vendor/wuffs`, built in `BUILD.mk`) since v1.2.0.
+- **`llamafile_server_decide()`** (in `tools_server_server.cpp.patch`) drives
+  `server_context` without the HTTP listener, so it depends on the task
+  queue's start/terminate ordering. Re-read `server_queue::start_loop()` and
+  `terminate()` on each bump and run `test_decision.py` (v1.2.0 made
+  the queue honor a `terminate()` that comes before `start_loop()`, which
+  removed a workaround).
 - **Web UI shipping** changes upstream most cycles, but the *structure* is
   durable. The serve half is upstream's `tools/server/server-http.cpp`, which
   llamafile does not patch: it serves what the generated `ui.{cpp,h}` embed.
