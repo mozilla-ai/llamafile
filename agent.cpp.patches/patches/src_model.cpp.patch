@@ -1,20 +1,21 @@
 diff --git a/src/model.cpp b/src/model.cpp
 --- a/agent.cpp/src/model.cpp
 +++ b/agent.cpp/src/model.cpp
-@@ -1,9 +1,12 @@
+@@ -1,10 +1,13 @@
  #include "model.h"
  #include "chat.h"
  #include "error.h"
 +#include "log.h"
 +#include "sampling.h"
+ #include "tool_call_id.h"
  #include <algorithm>
  #include <cstdio>
  #include <fstream>
 +#include <nlohmann/json.hpp>
- #include <random>
  #include <sstream>
- #include <string_view>
-@@ -102,7 +105,7 @@ Model::create_with_weights(std::shared_ptr<ModelWeights> weights,
+ 
+ namespace agent_cpp {
+@@ -79,7 +82,7 @@ Model::create_with_weights(std::shared_ptr<ModelWeights> weights,
  Model::~Model()
  {
      if (sampler_ != nullptr) {
@@ -23,7 +24,7 @@ diff --git a/src/model.cpp b/src/model.cpp
      }
      if (ctx_ != nullptr) {
          llama_free(ctx_);
-@@ -117,7 +120,6 @@ Model::Model(Model&& other) noexcept
+@@ -94,7 +97,6 @@ Model::Model(Model&& other) noexcept
    : weights_(std::move(other.weights_))
    , ctx_(other.ctx_)
    , sampler_(other.sampler_)
@@ -31,7 +32,7 @@ diff --git a/src/model.cpp b/src/model.cpp
    , loras_(std::move(other.loras_))
    , processed_tokens_(std::move(other.processed_tokens_))
    , n_past_(other.n_past_)
-@@ -125,7 +127,6 @@ Model::Model(Model&& other) noexcept
+@@ -102,7 +104,6 @@ Model::Model(Model&& other) noexcept
  {
      other.ctx_ = nullptr;
      other.sampler_ = nullptr;
@@ -39,7 +40,7 @@ diff --git a/src/model.cpp b/src/model.cpp
      other.n_past_ = 0;
  }
  
-@@ -134,7 +135,7 @@ Model::operator=(Model&& other) noexcept
+@@ -111,7 +112,7 @@ Model::operator=(Model&& other) noexcept
  {
      if (this != &other) {
          if (sampler_ != nullptr) {
@@ -48,7 +49,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          }
          if (ctx_ != nullptr) {
              llama_free(ctx_);
-@@ -146,7 +147,6 @@ Model::operator=(Model&& other) noexcept
+@@ -123,7 +124,6 @@ Model::operator=(Model&& other) noexcept
          weights_ = std::move(other.weights_);
          ctx_ = other.ctx_;
          sampler_ = other.sampler_;
@@ -56,7 +57,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          loras_ = std::move(other.loras_);
          processed_tokens_ = std::move(other.processed_tokens_);
          n_past_ = other.n_past_;
-@@ -154,12 +154,67 @@ Model::operator=(Model&& other) noexcept
+@@ -131,12 +131,67 @@ Model::operator=(Model&& other) noexcept
  
          other.ctx_ = nullptr;
          other.sampler_ = nullptr;
@@ -125,7 +126,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  void
  Model::initialize_context(const ModelConfig& model_config)
  {
-@@ -197,36 +252,7 @@ Model::initialize_context(const ModelConfig& model_config)
+@@ -174,36 +229,7 @@ Model::initialize_context(const ModelConfig& model_config)
          }
      }
  
@@ -163,7 +164,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  std::vector<llama_token>
-@@ -304,6 +330,49 @@ parse_with_parser(const common_peg_arena& parser,
+@@ -281,6 +307,49 @@ parse_with_parser(const common_peg_arena& parser,
      }
  }
  
@@ -213,7 +214,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -316,11 +385,21 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+@@ -293,11 +362,21 @@ Model::generate(const std::vector<common_chat_msg>& messages,
      inputs.tools = tools;
      inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
      inputs.add_generation_prompt = true;
@@ -236,7 +237,7 @@ diff --git a/src/model.cpp b/src/model.cpp
      // Tokenize the prompt
      std::vector<llama_token> prompt_tokens = tokenize(params.prompt.str());
      if (prompt_tokens.empty()) {
-@@ -330,11 +409,112 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+@@ -307,11 +386,111 @@ Model::generate(const std::vector<common_chat_msg>& messages,
      common_chat_input response;
      generate_from_tokens(prompt_tokens, callback, &response);
  
@@ -331,7 +332,6 @@ diff --git a/src/model.cpp b/src/model.cpp
 +                }
 +                call.arguments =
 +                  args.is_string() ? args.get<std::string>() : args.dump();
-+                call.id = new_tool_call_id();
 +                if (!call.name.empty()) {
 +                    parsed_msg.tool_calls.push_back(std::move(call));
 +                }
@@ -354,7 +354,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -415,15 +595,14 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -392,15 +571,14 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          i += batch_size;
      }
  
