@@ -15,8 +15,9 @@ another harness.
 ## Decisions
 
 1. **agent.cpp** provides the loop and the model wrapper: a submodule
-   plus local patches (`agent.cpp.patches/`), no vendored fork, no
-   upstream PRs for now.
+   plus local patches (`agent.cpp.patches/`), no vendored fork. Fixes to
+   agent.cpp's own bugs, and what it needs to build against a llama.cpp
+   version, go upstream.
 2. **Tools come from llama.cpp's server tools** through one adapter.
    agentfile's own tools are written as `server_tool` subclasses, so the
    adapter is the only bridge.
@@ -68,20 +69,21 @@ model load, so a bad `--tools`, `--tools-runtime`, `--session` or
 
 ### agent.cpp patches
 
-Pinned at upstream `63d23da` (v0.4.0). The build compiles `src/model.cpp`
-and `src/agent.cpp` against llamafile's `llama.cpp/` (never agent.cpp's own
-`deps/llama.cpp`). When a llama.cpp bump breaks them, fix it in the local
-patch. The patches (`src_model.{cpp,h}.patch`) do the following, and all
-of it could go upstream:
+The build compiles `src/model.cpp` and `src/agent.cpp` against llamafile's
+`llama.cpp/` (never agent.cpp's own `deps/llama.cpp`), so the submodule
+sits at an upstream commit written for that llama.cpp version. When a
+llama.cpp bump breaks them, fix agent.cpp upstream and move the submodule.
+The patches (`src_model.{cpp,h}.patch`) do the following, and all of it
+could go upstream:
 
 - **Sampling**: `common_sampler` with the chat template's tool-call
-  grammar. A user GBNF rides along as `COMMON_GRAMMAR_TYPE_USER`.
-  `common_sampler` always starts at a rule named "root", so for another
-  `ModelConfig::grammar_root` the grammar gets a `root` rule that expands
-  to it (any `root` rule of its own is renamed first).
-  The template's thinking tags become the sampler's reasoning-budget tags,
-  so a lazy tool-call grammar stays dormant inside `<think>`, as in
-  llama-server.
+  grammar, its triggers and preserved tokens resolved by llama.cpp's
+  `common_sampling_add_*` helpers, as in llama-server. The template's
+  thinking tags become the sampler's reasoning-budget tags, so a lazy
+  tool-call grammar stays dormant inside `<think>`. A user GBNF replaces
+  the template's grammar, as `COMMON_GRAMMAR_TYPE_USER`; `common_sampler`
+  always starts at a rule named "root", so another
+  `ModelConfig::grammar_root` is refused. agentfile sets no user grammar.
 - **Reasoning round-trip**: replies are parsed with reasoning extraction,
   so `<think>` blocks land in `reasoning_content`. Re-renders then stay
   byte-stable and the KV prefix survives turns; on hybrid models
@@ -96,13 +98,6 @@ of it could go upstream:
   inside a reasoning block it never closed. A `<tool_call>` the scan
   can't lift rethrows the parse error (exit 2). Recovered arguments keep
   the model's key order, so the next prompt matches the KV cache.
-- **Tool-call ids**: every call gets one (`call_` + 8 hex) when the
-  template's parser leaves it empty, as llama-server does, so every tool
-  result names its call whichever callbacks run.
-- **KV reuse**: on recurrent state, where `llama_memory_seq_rm` returns
-  false, fall back to `llama_memory_clear` and a full re-decode.
-  `tokenize()` always adds special tokens; keying BOS on an empty cache
-  dropped it after the first call and broke the prefix match.
 - `ModelConfig::enable_thinking`, for `--think`.
 
 ## CLI
