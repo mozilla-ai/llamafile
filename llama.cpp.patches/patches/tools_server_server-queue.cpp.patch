@@ -98,10 +98,10 @@ diff --git a/tools/server/server-queue.cpp b/tools/server/server-queue.cpp
 +    sigdelset(&block_mask, SIGTRAP);
 +    pthread_sigmask(SIG_BLOCK, &block_mask, nullptr);
 +
-     running = true;
      time_last_task = ggml_time_ms();
  
-@@ -338,9 +372,13 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
+     // spawn the worker thread used by yield_to_queue()
+@@ -337,9 +371,13 @@ void server_queue::start_loop(int64_t idle_sleep_ms) {
                  }
                  req_stop_sleeping = false;
                  // wait until we are requested to exit sleeping state
@@ -118,7 +118,7 @@ diff --git a/tools/server/server-queue.cpp b/tools/server/server-queue.cpp
                  if (!running) { // may changed during sleep
                      break; // terminate
                  }
-@@ -441,9 +479,13 @@ static server_task_result_ptr make_result_terminated(const std::unordered_set<in
+@@ -440,9 +478,13 @@ static server_task_result_ptr make_result_terminated(const std::unordered_set<in
  server_task_result_ptr server_response::recv(const std::unordered_set<int> & id_tasks) {
      while (true) {
          std::unique_lock<std::mutex> lock(mutex_results);

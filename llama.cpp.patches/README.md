@@ -51,9 +51,9 @@ The `GGML_CALL` macro (defined as `__attribute__((__ms_abi__))` when `GGML_MULTI
 | `ggml_src_ggml-cpu_ggml-cpu.cpp.patch` | Adds `GGML_CALL` to all CPU backend, device, and registry callback implementations, plus `get_proc_address`-returned functions (`set_n_threads`, `set_abort_callback`, `get_extra_buffers_type`, `get_features`) |
 | `ggml_src_ggml-cpu_amx_amx.cpp.patch` | Adds `GGML_CALL` to all AMX buffer and buffer type callback implementations (10 functions) |
 | `ggml_src_ggml-cpu_repack.cpp.patch` | Adds `GGML_CALL` to CPU repack buffer and buffer type callback implementations (5 functions); also compiles out upstream's no-dotprod Q4_0/Q8_0 repack branches (`q4_0_4x8_q8_0`, `q8_0_4x8_q8_0`) under `GGML_CPU_GENERIC`, whatever the CPU: `ggml_cpu_has_dotprod()` answers from compile flags, so a baseline build would take them on every AArch64 CPU, with generic kernels (`arch/arm/repack.cpp` is not compiled) and bypassing `llamafile_sgemm` |
-| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Adds `GGML_CALL` to all CUDA backend callback implementations (60+ functions, including the pinned host buffer type's `get_max_size`, new in v0.8.0, and the buffer's `set_tensor_n`/`get_tensor_n`/`cpy_tensor_n`, new in v1.1.1); also adds `free_struct` and TinyBLAS BF16 guard (see below) |
+| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Adds `GGML_CALL` to all CUDA backend callback implementations (60+ functions, including the pinned host buffer type's `get_max_size`, new in v0.8.0, and the buffer's `set_tensor_n`/`get_tensor_n`/`cpy_tensor_n`, new in v1.1.1); also adds `free_struct` and the TinyBLAS FP8 guard (see below) |
 | `ggml_src_ggml-metal_ggml-metal.cpp.patch` | Adds `GGML_CALL` to all Metal backend callback implementations (including the shared and private buffers' `set_tensor_n`/`get_tensor_n`/`cpy_tensor_n`, new in v1.1.1); also adds `free_struct` (see below) |
-| `ggml_src_ggml-vulkan_ggml-vulkan.cpp.patch` | Adds `GGML_CALL` to all Vulkan backend callback implementations; also adds `free_struct` (see below) |
+| `ggml_src_ggml-vulkan_ggml-vulkan.cpp.patch` | Adds `GGML_CALL` to all Vulkan backend callback implementations, including `ggml_backend_vk_get_features` (new in v1.2.0, returned through `get_proc_address` as a `ggml_backend_get_features_t`); also adds `free_struct` (see below) |
 | `ggml_src_ggml-vulkan_ggml-vulkan-common.h.patch` | Adds `GGML_CALL` to the backend callback declarations. b11100 split the Vulkan backend into several translation units and moved the interface structs into `ggml-vulkan-buffers.cpp`, so the callbacks it holds became non-static and are declared here; declaration and definition must agree on the convention |
 | `ggml_src_ggml-vulkan_ggml-vulkan-buffers.cpp.patch` | Adds the `free_struct` entry to `ggml_backend_vk_buffer_interface`, which b11100 moved into this new file; also makes the memory-type retry in `ggml_vk_create_buffer` non-throwing (see Bug Fixes below) |
 | `ggml_src_ggml-metal_ggml-metal-fusion.h.patch` / `.cpp.patch` | Adds `GGML_CALL` to the `add_alloc_dep` function pointer these pass through (see Graph-optimize allocation dependencies below), and includes `ggml-backend.h` for the macro |
@@ -128,11 +128,19 @@ Cosmopolitan libc has specific behaviors with condition variables and signals th
 | Patch | Description |
 |-------|-------------|
 | `common_log.cpp.patch` | Adds `#include <csignal>`; blocks `SIGINT`/`SIGTERM` on logger thread via `pthread_sigmask` to prevent `EINTR` exceptions; replaces the untimed `cv.wait()` calls with `wait_for(30s)` loops (the worker's `cv_new` wait, plus the queue-full `cv_full` waits in `add()` and in `add_json()`, new upstream in b11100) to work around XNU futex timeout bug (~72 minute expiry). The `add*()` waits run on the logging caller's thread, so the signal mask does not cover them |
-| `tools_server_server-models.cpp.patch` | Adds `#include <csignal>`; blocks signals via `pthread_sigmask` on `server_monitor`'s thread (b11100 replaced the per-model `stopping_thread` this used to cover with one monitor thread watching every child); replaces untimed `cv.wait()` with `wait_for(30s)` loops on every model-lifecycle wait (the reload-drain wait, `unload_all`, the `is_reloading` guard in `load`, and the generic `wait()` predicate helper) to work around the XNU futex timeout bug |
+| `tools_server_server-models.cpp.patch` | Adds `#include <csignal>`; blocks signals via `pthread_sigmask` on `server_monitor`'s thread (b11100 replaced the per-model `stopping_thread` this used to cover with one monitor thread watching every child); replaces untimed `cv.wait()` with `wait_for(30s)` loops on every model-lifecycle wait (the reload-drain wait, `unload_all`, the `is_reloading` guards in `load` and in `spawn` (new in v1.2.0), and the generic `wait()` predicate helper) to work around the XNU futex timeout bug |
 | `tools_server_server-models-sched.cpp.patch` | Same `wait_for(30s)` treatment for the two waits in `server_models_sched::make_room()` (the memory-measurement wait and the LRU-unload wait). v0.8.0 moved the LRU eviction out of `server_models::unload_lru()` into this new scheduler |
 | `tools_server_server-queue.cpp.patch` | Adds missing includes (`<cerrno>`, `<system_error>`, `<csignal>`); blocks `SIGINT`/`SIGTERM` on queue thread (the `yield_to_queue` worker thread is spawned after this, so it inherits the mask); replaces `wait()` with `wait_for(30s)` loops in five locations (`wait_until_no_sleep`, main loop, `recv`, plus `worker_loop` and `yield_to_queue`, both new upstream in b10441) |
 | `tools_server_server-stream.cpp.patch` | Adds `#include <csignal>`; blocks signals on the stream-session GC thread via `pthread_sigmask`. Without it, Ctrl+C on `llama-server` aborts with *"libc++abi: terminating due to uncaught exception ... condition_variable timed_wait failed: Interrupted system call"* instead of shutting down: `SIGINT` is delivered to that thread while it sits in `gc_wake_cv.wait_for(60s)`, `pthread_cond_timedwait()` returns `EINTR`, and libcxx rethrows it as `std::system_error` that nothing catches. This thread was the last one in the server with a condition-variable wait and no signal mask (the log worker, task queue, model-stopping thread and httplib pool were already covered). Pre-existing, not introduced by b10441; combined TUI mode is unaffected |
 | `vendor_cpp-httplib_httplib.cpp.patch` | Fixes httplib thread pool with `wait_for()` instead of `wait()` for XNU futex compatibility; passes the full `sockaddr_un` for a pathname Unix socket, since Cosmopolitan's `bind()`/`connect()` reject addresses shorter than `struct sockaddr` and a `--host` socket path under 14 bytes failed with `EINVAL`; also see HTTPS / TLS Support below |
+
+v1.2.0 no longer runs the server's shutdown from the signal handler: the handler
+writes to a self-pipe (`server_fd_waiter`) and a thread started by
+`server_signal_handlers::install()` runs `shutdown_handler`. That thread blocks
+in `poll()`, whose `EINTR` upstream handles, and waits on no condition
+variable, so it needs no signal mask. cosmocc defines `__unix__`, so llamafile
+takes this path on every OS, Windows included, instead of upstream's
+`SetConsoleCtrlHandler` branch.
 
 ### HTTPS / TLS Support
 
@@ -180,9 +188,11 @@ Llamafile uses TinyBLAS as a lightweight replacement for cuBLAS, enabling GPU su
 | Patch | Description |
 |-------|-------------|
 | `ggml_src_ggml-cuda_vendors_cuda.h.patch` | Includes TinyBLAS headers (`tinyblas.h`, `tinyblas-compat.h`) instead of `cublas_v2.h` and `cublasLt.h` (included upstream since v1.1.1) when `GGML_USE_TINYBLAS` is defined; guards backward-compat `CUBLAS_*` defines so they don't conflict with TinyBLAS's own definitions |
-| `ggml_src_ggml-cuda_common.cuh.patch` | Disables BF16 MMA when using TinyBLAS (TinyBLAS would incorrectly interpret BF16 as FP16); excludes `GGML_USE_TINYBLAS` from the two FP8 guards (`CUDART_VERSION >= 11080`) that v1.1.1 added for its cuBLASLt FP8 matmul, which TinyBLAS cannot provide |
+| `ggml_src_ggml-cuda_common-arch.cuh.patch` | Makes `bf16_mma_hardware_available()` return false when using TinyBLAS (TinyBLAS would incorrectly interpret BF16 as FP16). v1.2.0 split `common.cuh` into several headers; this function moved here |
+| `ggml_src_ggml-cuda_common-context.cuh.patch` | Excludes `GGML_USE_TINYBLAS` from the two FP8 guards (`CUDART_VERSION >= 11080`) around the cuBLASLt handle array and `cublaslt_handle()` in `ggml_backend_cuda_context`, which v1.2.0 moved here from `common.cuh`. They belong to v1.1.1's cuBLASLt FP8 matmul, which TinyBLAS cannot provide |
 | `ggml_src_ggml-cuda_fp8.cu.patch` | Same FP8 guard in `fp8.cu`, so the cuBLASLt FP8 path is compiled out and FP8 weights go through the regular conversion path |
-| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Disables BF16 in `ggml_cuda_op_mul_mat_cublas` when using TinyBLAS; same FP8 guard around the cuBLASLt handle teardown in the CUDA context destructor (the FP8 matmul itself is compiled out in `fp8.cu`) |
+| `ggml_src_ggml-cuda_ggml-cuda.cu.patch` | Same FP8 guard around the cuBLASLt handle teardown in the CUDA context destructor (the FP8 matmul itself is compiled out in `fp8.cu`) |
+| `ggml_src_ggml-cuda_mm.cu.patch` | v1.2.0 moved the matmul dispatch out of `ggml-cuda.cu` into this new file. Makes `ggml_cuda_mul_mat_cublas` fall back from BF16 to F32 compute when using TinyBLAS (upstream's `ggml_cuda_mul_mat_via_type` then converts the result into a BF16 `dst`); compiles out the per-tensor weight scale passed as a device-memory `alpha` in `ggml_cuda_mul_mat_cublas_impl` (`cublasSetPointerMode(..., CUBLAS_POINTER_MODE_DEVICE)`, new in v1.2.0), as upstream does for HIP and MUSA: TinyBLAS reads `alpha`/`beta` as host pointers, and with the block compiled out the function reports the scale as not applied, so the caller applies it after the GEMM |
 
 ### Optional IQ-Quant Exclusion (CUDA)
 
@@ -193,7 +203,7 @@ The IQ ("importance") quantization formats (`IQ1_S`, `IQ2_XXS`/`XS`/`S`, `IQ3_S`
 | `ggml_src_ggml-cuda_convert.cu.patch` | Guards IQ dequantization cases in `ggml_get_to_bf16_cuda` and `ggml_get_to_fp16_cuda` |
 | `ggml_src_ggml-cuda_cpy.cu.patch` | Guards the `f32 → IQ4_NL` copy helper and its dispatch case |
 | `ggml_src_ggml-cuda_mmq.cu.patch` | Guards IQ cases in `ggml_cuda_mul_mat_q_switch_type` and in the `ggml_cuda_should_use_mmq` support/heuristic switches (including the `IQ2_XS`/`IQ2_S` RDNA case, which v1.1.1 extended to RDNA4_M). v1.1.1's `mmq-few.cu` instantiates its own IQ templates and is not guarded |
-| `ggml_src_ggml-cuda_mmq.cuh.patch` | Guards the `extern DECL_MMQ_CASE(...)` declarations for IQ types |
+| `ggml_src_ggml-cuda_mmq-config.cuh.patch` | Guards the `extern DECL_MMQ_CASE(...)` declarations for IQ types (in `mmq.cuh` until v1.2.0 moved them here) |
 | `ggml_src_ggml-cuda_mmvq.cu.patch` | Guards IQ cases in `get_vec_dot_q_cuda` and `get_vdr_mmvq` |
 
 ### CPU Performance Optimizations (llamafile #975)
@@ -220,7 +230,7 @@ These patches integrate llamafile's file handling APIs for loading models from b
 
 | Patch | Description |
 |-------|-------------|
-| `tools_server_server.cpp.patch` | Makes `server_main()` the real entry point (upstream's `llama_server(argc, argv)` becomes a thin wrapper around it) and adds `on_ready`/`on_shutdown_available` callbacks for combined TUI+server mode. v0.8.0 (#31113) split the server into `server_run_router()` / `server_run_instance()` / `server_run()`; the callbacks (and `argv`, for `--rpc` detection) now travel in upstream's `server_run_opts`, and `on_ready`, `on_shutdown_available`, and the sandbox all live in `server_run_instance()` (the router stays unsandboxed, as before). The sandbox is also skipped under `--connect` (new in v0.8.0), which spawns `llama-connect` after the lock and would otherwise fail to start; adds Metal/GPU backend trigger before `common_init()`; installs the sandbox (`llamafile_sandbox_server()`, issue #930) — the mechanism lives in `llamafile/sandbox.c`; the patch fills a `llamafile_sandbox_spec` with the on-disk paths the loader opens after the lock (model, mmproj, media dir, LoRA, draft model, control vectors, public path as read; slot-save and prompt cache as read-write), detects outbound-needing features (`--rpc` via argv/env, MCP proxy, server tools) to relax `anet`→`inet`, passes `FLAG_confine_reads` for opt-in unveil(), binds the listening sockets first (`ctx_http.bind_socket()`, so a `--host /path.sock` Unix socket exists before `anet` forbids creating one, issue #971), quiesces the log worker (`common_log_pause`/`resume`, so no thread escapes the per-thread filter) around the call, before the HTTP listener spawns and before model load, and skips it in combined/GPU modes; adds Cosmopolitan-specific standalone `main()` with `cosmo_args`, verbose flag handling, `--unsecure` consumption (`llamafile_consume_flag`), and GPU pre-initialization; handles `LLAMAFILE_TUI` exit to avoid Metal cleanup crashes; adds `llamafile_server_decide()`, which answers one `POST /v1/systemone` request in-process with no HTTP listener, for `llamafile --cli` with a decision model (`llamafile/decision.cpp`): it reuses `server_prepare_params()`, `server_context`, `server_routes` and `ex_wrapper()` so the answers and errors are the server's, runs `start_loop()` on the calling thread and the handler on a second one, which first waits for the loop to answer a metrics task before calling the handler and then `terminate()` (`start_loop()` sets its running flag on entry without the queue lock, so a `terminate()` that came first, for a request rejected before any task is queued, would be lost and race with it). It returns the HTTP status, or -1 for parameters the server rejects and -2 for a model that fails to load |
+| `tools_server_server.cpp.patch` | Makes `server_main()` the real entry point (upstream's `llama_server(argc, argv)` becomes a thin wrapper around it) and adds `on_ready`/`on_shutdown_available` callbacks for combined TUI+server mode. v0.8.0 (#31113) split the server into `server_run_router()` / `server_run_instance()` / `server_run()`; the callbacks (and `argv`, for `--rpc` detection) now travel in upstream's `server_run_opts`, and `on_ready`, `on_shutdown_available`, and the sandbox all live in `server_run_instance()` (the router stays unsandboxed, as before). The sandbox is also skipped under `--connect` (new in v0.8.0), which spawns `llama-connect` after the lock and would otherwise fail to start; adds Metal/GPU backend trigger before `common_init()`; installs the sandbox (`llamafile_sandbox_server()`, issue #930) — the mechanism lives in `llamafile/sandbox.c`; the patch fills a `llamafile_sandbox_spec` with the on-disk paths the loader opens after the lock (model, mmproj, media dir, LoRA, draft model, control vectors, public path as read; slot-save and prompt cache as read-write), detects outbound-needing features (`--rpc` via argv/env, MCP proxy, server tools) to relax `anet`→`inet`, passes `FLAG_confine_reads` for opt-in unveil(), binds the listening sockets first (`ctx_http.bind_socket()`, so a `--host /path.sock` Unix socket exists before `anet` forbids creating one, issue #971), quiesces the log worker (`common_log_pause`/`resume`, so no thread escapes the per-thread filter) around the call, before the HTTP listener spawns and before model load, and skips it in combined/GPU modes; adds Cosmopolitan-specific standalone `main()` with `cosmo_args`, verbose flag handling, `--unsecure` consumption (`llamafile_consume_flag`), and GPU pre-initialization; handles `LLAMAFILE_TUI` exit to avoid Metal cleanup crashes; adds `llamafile_server_decide()`, which answers one `POST /v1/systemone` request in-process with no HTTP listener, for `llamafile --cli` with a decision model (`llamafile/decision.cpp`): it reuses `server_prepare_params()`, `server_context`, `server_routes` and `ex_wrapper()` so the answers and errors are the server's, runs `start_loop()` on the calling thread and the handler on a second one, which calls `terminate()` once the handler returns (since v1.2.0 the queue honors a `terminate()` that arrives before `start_loop()`, so a request rejected before any task is queued ends the loop as well; through v1.1.1 the second thread first had to wait for the loop to answer a metrics task). It returns the HTTP status, or -1 for parameters the server rejects and -2 for a model that fails to load |
 | `tools_server_server.cpp.patch` (startup order) | v1.1.1 (#32398) starts the HTTP server *before* resolving `-hf`/`--model-url` downloads, so `/health` answers during the download. That would spawn the HTTP thread pool before the sandbox, whose per-thread filter must be installed while the process is single-threaded, and the download needs outbound network that `anet` forbids. Under `COSMOCC` the early `ctx_http.start()` is compiled out and the server starts after the model is resolved and the sandbox installed (resolve → sandbox → start), as in v0.8.0: no `/health` during an `-hf` download |
 | `tools_server_server-http.h.patch` / `tools_server_server-http.cpp.patch` | Splits the bind out of `server_http_context::start()` into `bind_socket()`, which `start()` calls if it hasn't run yet, so the server can bind before installing the sandbox (issue #971). Since v0.8.0 `start()` binds every listener (one per `--host`) before spawning the HTTP thread pool, and `bind_socket()` does exactly that first part |
 
@@ -234,6 +244,29 @@ the vendored `vendor/hash`, which upstream links into mtmd as `vendor::hash`.
 despite its `.c` extension (its declarations sit in a namespace, and upstream
 forces `LANGUAGE CXX` on it), so neither is built. A future caller shows up as
 an undefined reference at link.
+
+**Image decoding needs `vendor/wuffs`** (added to `BUILD.mk`, not a patch).
+v1.2.0 replaced the vendored `stb_image.h` with Wuffs: `mtmd-helper.cpp`
+decodes through the `wuffs_image_*()` wrappers in `vendor/wuffs/wuffs-image.c`,
+which upstream links into mtmd as `vendor::wuffs`. `BUILD.mk` builds
+`wuffs-image.c` and `wuffs-v0.4-impl.c` into `MTMD_OBJS`. The second one
+compiles Wuffs' drop-in replacement for the stb_image API
+(`WUFFS_CONFIG__ENABLE_DROP_IN_REPLACEMENT__STB`), which defines
+`stbi_load_from_memory()`, `stbi_image_free()` and the rest as external
+symbols: `llamafile/image.cpp` calls those and resolves them here, as it
+resolved them to `mtmd-helper.cpp`'s `STB_IMAGE_IMPLEMENTATION` before, and a
+binary that links mtmd must not also link `third_party/stb`'s `stb_image.o`.
+Wuffs' license is appended to `llamafile-files/common/license.cpp`.
+
+**The MoE cache reads its experts through mmap** (no patch). v1.2.0's
+`llama-moe-cache.cpp` can read the experts it uploads with direct I/O from a
+pool of worker threads, when they are larger than the available memory or
+`LLAMA_MOE_CACHE_DIRECT_IO=1` is set. The reader is compiled only under
+`__linux__`, `_WIN32` or `__APPLE__`, none of which cosmocc defines, so a
+llamafile logs *"direct I/O is not supported on this platform"* and reads
+through mmap. Enabling it would take a platform patch, and its workers wait on
+untimed condition variables (`cv_work`, `cv_done`), which would then need the
+`wait_for(30s)` treatment described under Threading and Signal Handling.
 
 **Subprocess support needs `-DLLAMA_SUBPROCESS`** (set in `BUILD.mk`, not a
 patch). b10441 moved child-process spawning into `common_subproc`
@@ -325,7 +358,7 @@ once upstream has the same change.
 
 | Patch | Description |
 |-------|-------------|
-| *(none at v1.1.1)* | [PR #25584](https://github.com/ggml-org/llama.cpp/pull/25584) (Vulkan "tensor not allocated" on state save/restore with views after a tensor larger than the buffer type's `max_size`, upstream #29221) was carried in `ggml_src_ggml-backend.cpp.patch` through v0.8.0. Upstream fixed the same bug differently in v1.1.1 (a89559540: the planner skips zero-sized ranges, `this_size > 0 &&`), so the carried hunks were dropped in favor of upstream's code |
+| *(none at v1.2.0)* | [PR #25584](https://github.com/ggml-org/llama.cpp/pull/25584) (Vulkan "tensor not allocated" on state save/restore with views after a tensor larger than the buffer type's `max_size`, upstream #29221) was carried in `ggml_src_ggml-backend.cpp.patch` through v0.8.0. Upstream fixed the same bug differently in v1.1.1 (a89559540: the planner skips zero-sized ranges, `this_size > 0 &&`), so the carried hunks were dropped in favor of upstream's code |
 
 ### Bug Fixes
 

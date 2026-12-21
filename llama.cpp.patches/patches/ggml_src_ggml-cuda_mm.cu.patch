@@ -1,0 +1,50 @@
+diff --git a/ggml/src/ggml-cuda/mm.cu b/ggml/src/ggml-cuda/mm.cu
+--- a/llama.cpp/ggml/src/ggml-cuda/mm.cu
++++ b/llama.cpp/ggml/src/ggml-cuda/mm.cu
+@@ -202,7 +202,7 @@ static bool ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
+     }
+ 
+     bool scale_alpha = false;
+-#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && !defined(GGML_USE_TINYBLAS)
+     // a per-tensor weight scale is passed as alpha in device memory if the GEMM takes F32 scalars
+     // NVIDIA only: the HIP and MUSA headers do not map the pointer mode, and it is not tested there
+     const ggml_tensor * scale = ggml_get_src_scale(dst, 0);
+@@ -216,7 +216,7 @@ static bool ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
+         CUBLAS_CHECK(cublasSetPointerMode(cublas_h, CUBLAS_POINTER_MODE_DEVICE));
+         scale_alpha = true;
+     }
+-#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && !defined(GGML_USE_TINYBLAS)
+ 
+     GGML_ASSERT(ne12 % ne02 == 0);
+     GGML_ASSERT(ne13 % ne03 == 0);
+@@ -300,11 +300,11 @@ static bool ggml_cuda_mul_mat_cublas_impl(ggml_backend_cuda_context & ctx, const
+                 CUBLAS_GEMM_DEFAULT_TENSOR_OP));
+     }
+ 
+-#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++#if !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && !defined(GGML_USE_TINYBLAS)
+     if (scale_alpha) {
+         CUBLAS_CHECK(cublasSetPointerMode(cublas_h, CUBLAS_POINTER_MODE_HOST));
+     }
+-#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++#endif // !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA) && !defined(GGML_USE_TINYBLAS)
+     return scale_alpha;
+ }
+ 
+@@ -379,6 +379,14 @@ static bool ggml_cuda_mul_mat_cublas(ggml_backend_cuda_context & ctx, const ggml
+         }
+     }
+ 
++#ifdef GGML_USE_TINYBLAS
++    // TinyBLAS does not support BF16 compute - it would incorrectly interpret
++    // BF16 bits as FP16. Fall back to F32 compute (always safe) for correctness.
++    if (compute_type == GGML_TYPE_BF16) {
++        compute_type = GGML_TYPE_F32;
++    }
++#endif
++
+     // if the GEMM writes another type than dst, it writes a temporary tensor that is then converted into dst;
+     // the temporary tensor takes this function again so that the F32 GEMM below is chunked for it as well
+     const ggml_type type_cublas = ggml_cuda_cublas_preferred_type(compute_type, dst->type, cc);

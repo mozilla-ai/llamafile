@@ -20,7 +20,7 @@ diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
  // ggml_compute_forward_dup
  
  static void ggml_compute_forward_dup_same_cont(
-@@ -9054,6 +9066,15 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
+@@ -9022,6 +9034,15 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
      GGML_ASSERT((                            q_to_vec_dot) && "fattn: unsupported K-type");
      GGML_ASSERT((v->type == GGML_TYPE_F32 || v_to_float  ) && "fattn: unsupported V-type");
  
@@ -36,7 +36,7 @@ diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
      int ith = params->ith;
  
      for (int ir = ir0; ir < ir1; ++ir) {
-@@ -9116,7 +9137,13 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
+@@ -9084,7 +9105,13 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
              float s; // KQ value
  
              const char * k_data = (const char *) k->data + (ik1*nbk1 + ik2*nbk2 + ik3*nbk3);
@@ -50,7 +50,7 @@ diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
  
              s = s*scale; // scale KQ value
  
-@@ -9147,7 +9174,19 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
+@@ -9115,7 +9142,19 @@ static void ggml_compute_forward_flash_attn_ext_f16_one_chunk(
  
              // V += v*expf(s - M)
              if (v->type == GGML_TYPE_F16) {
@@ -70,9 +70,9 @@ diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
              } else if (v_to_float) {
                  v_to_float(v_data, V32, DV);
                  ggml_vec_mad_f32(DV, VKQ32, V32, vs);
-@@ -9393,8 +9432,24 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+@@ -9367,8 +9406,24 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                  const char * k_data = (const char *)k->data + kv_row(ic + tk)*nbk1 + ik2*nbk2 + ik3*nbk3;
-                 if (kv_type == GGML_TYPE_F16) {
+                 if (k_type == GGML_TYPE_F16) {
                      const ggml_fp16_t * k_f16 = (const ggml_fp16_t *)k_data;
 -                    for (int64_t dk = 0; dk < DK; dk++) {
 -                        K_f32[dk * KV_TILE_SZ + tk] = GGML_CPU_FP16_TO_FP32(k_f16[dk]);
@@ -95,31 +95,31 @@ diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
 +                            K_f32[dk * KV_TILE_SZ + tk] = GGML_CPU_FP16_TO_FP32(k_f16[dk]);
 +                        }
                      }
-                 } else {
+                 } else if (k_type == GGML_TYPE_F32) {
                      const float * k_f32_src = (const float *)k_data;
-@@ -9404,7 +9459,18 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+@@ -9383,7 +9438,18 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                  }
              }
-             memset(KQ, 0, Q_TILE_SZ * KV_TILE_SZ * sizeof(float));
+             memset(KQ, 0, tile_rows * KV_TILE_SZ * sizeof(float));
 +#if GGML_USE_LLAMAFILE
 +            // [jart] llamafile #975: prefer our AVX-512 simd_gemm wrapper
 +            // (4x4 zmm tile, ~2.7x the FMA throughput of ops.cpp's
 +            // default AVX2 6x2 ymm tile). Falls back to upstream's
 +            // header-inlined simd_gemm on CPUs without AVX-512F.
 +            if (!llamafile_fa_simd_gemm(KQ, (const float *)Q_q, K_f32,
-+                                         Q_TILE_SZ, DK, KV_TILE_SZ)) {
-+                simd_gemm(KQ, (const float *)Q_q, K_f32, Q_TILE_SZ, DK, KV_TILE_SZ);
++                                         tile_rows, DK, KV_TILE_SZ)) {
++                simd_gemm(KQ, (const float *)Q_q, K_f32, tile_rows, DK, KV_TILE_SZ);
 +            }
 +#else
-             simd_gemm(KQ, (const float *)Q_q, K_f32, Q_TILE_SZ, DK, KV_TILE_SZ);
+             simd_gemm(KQ, (const float *)Q_q, K_f32, tile_rows, DK, KV_TILE_SZ);
 +#endif
-             ggml_vec_scale_f32(Q_TILE_SZ * KV_TILE_SZ, KQ, scale);
+             ggml_vec_scale_f32(tile_rows * KV_TILE_SZ, KQ, scale);
  
              if (logit_softcap != 0.0f) {
-@@ -9457,7 +9523,15 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+@@ -9443,7 +9509,15 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
              for (int tk = 0; tk < kv_tile; tk++) {
                  const char * v_data = (const char *)v->data + kv_row(ic + tk)*nbv1 + iv2*nbv2 + iv3*nbv3;
-                 if (kv_type == GGML_TYPE_F16) {
+                 if (v_type == GGML_TYPE_F16) {
 +#if GGML_USE_LLAMAFILE
 +                    // [jart] llamafile #975: route through optimized AVX-512
 +                    // dequant when available; fall back to upstream's helper.
@@ -129,10 +129,10 @@ diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
 +#else
                      ggml_cpu_fp16_to_fp32((const ggml_fp16_t *)v_data, V32 + tk * DV, DV);
 +#endif
-                 } else {
+                 } else if (v_type == GGML_TYPE_F32) {
                      memcpy(V32 + tk * DV, v_data, DV * sizeof(float));
-                 }
-@@ -9467,7 +9541,16 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
+                 } else {
+@@ -9458,7 +9532,16 @@ static void ggml_compute_forward_flash_attn_ext_tiled(
                      memset(KQ + tq * KV_TILE_SZ, 0, KV_TILE_SZ * sizeof(float));
                  }
              }
@@ -140,11 +140,11 @@ diff --git a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
 +            // [jart] llamafile #975: same AVX-512 simd_gemm wrapper as the
 +            // KQ matmul above (4x4 zmm tile vs default AVX2 6x2).
 +            if (!llamafile_fa_simd_gemm(VKQ32, KQ, V32,
-+                                         Q_TILE_SZ, KV_TILE_SZ, DV)) {
-+                simd_gemm(VKQ32, KQ, V32, Q_TILE_SZ, KV_TILE_SZ, DV);
++                                         tile_rows, KV_TILE_SZ, DV)) {
++                simd_gemm(VKQ32, KQ, V32, tile_rows, KV_TILE_SZ, DV);
 +            }
 +#else
-             simd_gemm(VKQ32, KQ, V32, Q_TILE_SZ, KV_TILE_SZ, DV);
+             simd_gemm(VKQ32, KQ, V32, tile_rows, KV_TILE_SZ, DV);
 +#endif
          }
  
