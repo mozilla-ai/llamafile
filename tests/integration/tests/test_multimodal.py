@@ -223,6 +223,7 @@ class TestMultimodalServer:
                     prompt="Describe this image in one sentence.",
                     image_path=str(test_image),
                     timeout=timeouts.http_request,
+                    retries=0,
                     max_tokens=16,
                     temperature=0,
                 )
