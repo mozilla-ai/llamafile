@@ -82,9 +82,8 @@ could go upstream:
   thinking tags become the sampler's reasoning-budget tags, so a lazy
   tool-call grammar stays dormant inside `<think>`. A user GBNF replaces
   the template's grammar, as `COMMON_GRAMMAR_TYPE_USER`; `common_sampler`
-  always starts at a rule named "root", so for another
-  `ModelConfig::grammar_root` the grammar gets a `root` rule that expands
-  to it (any `root` rule of its own is renamed first).
+  always starts at a rule named "root", so another
+  `ModelConfig::grammar_root` is refused. agentfile sets no user grammar.
 - **Reasoning round-trip**: replies are parsed with reasoning extraction,
   so `<think>` blocks land in `reasoning_content`. Re-renders then stay
   byte-stable and the KV prefix survives turns; on hybrid models
