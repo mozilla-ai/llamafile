@@ -77,13 +77,14 @@ The patches (`src_model.{cpp,h}.patch`) do the following, and all of it
 could go upstream:
 
 - **Sampling**: `common_sampler` with the chat template's tool-call
-  grammar. A user GBNF rides along as `COMMON_GRAMMAR_TYPE_USER`.
-  `common_sampler` always starts at a rule named "root", so for another
+  grammar, its triggers and preserved tokens resolved by llama.cpp's
+  `common_sampling_add_*` helpers, as in llama-server. The template's
+  thinking tags become the sampler's reasoning-budget tags, so a lazy
+  tool-call grammar stays dormant inside `<think>`. A user GBNF replaces
+  the template's grammar, as `COMMON_GRAMMAR_TYPE_USER`; `common_sampler`
+  always starts at a rule named "root", so for another
   `ModelConfig::grammar_root` the grammar gets a `root` rule that expands
   to it (any `root` rule of its own is renamed first).
-  The template's thinking tags become the sampler's reasoning-budget tags,
-  so a lazy tool-call grammar stays dormant inside `<think>`, as in
-  llama-server.
 - **Reasoning round-trip**: replies are parsed with reasoning extraction,
   so `<think>` blocks land in `reasoning_content`. Re-renders then stay
   byte-stable and the KV prefix survives turns; on hybrid models

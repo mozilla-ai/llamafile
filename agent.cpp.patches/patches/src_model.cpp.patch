@@ -60,7 +60,7 @@ diff --git a/src/model.cpp b/src/model.cpp
          loras_ = std::move(other.loras_);
          processed_tokens_ = std::move(other.processed_tokens_);
          n_past_ = other.n_past_;
-@@ -154,12 +155,143 @@ Model::operator=(Model&& other) noexcept
+@@ -154,12 +155,162 @@ Model::operator=(Model&& other) noexcept
  
          other.ctx_ = nullptr;
          other.sampler_ = nullptr;
@@ -71,20 +71,6 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
 +namespace {
-+
-+/// common_sampler_init() throws (it never returns nullptr) on a bad grammar
-+/// or a rejected grammar prefill; surface that as a library error.
-+common_sampler*
-+init_sampler(const llama_model* model,
-+             common_params_sampling& params,
-+             const char* what)
-+{
-+    try {
-+        return common_sampler_init(model, params);
-+    } catch (const std::exception& e) {
-+        throw ModelError(std::string(what) + ": " + e.what());
-+    }
-+}
 +
 +/// A character of a GBNF rule name, as llama-grammar.cpp's is_word_char().
 +bool
@@ -182,30 +168,63 @@ diff --git a/src/model.cpp b/src/model.cpp
 +    return out;
 +}
 +
-+/// Sampling settings from ModelConfig, including the user's GBNF grammar.
-+common_params_sampling
-+sampling_params(const ModelConfig& config)
++/// Builds a sampler from the ModelConfig settings. Its grammar is the user's
++/// GBNF grammar or, for a turn rendered into chat, the chat template's
++/// tool-call grammar, wired as llama-server's common_chat_session does.
++common_sampler*
++init_sampler(const llama_model* model,
++             const ModelConfig& config,
++             const common_chat_params* chat = nullptr)
 +{
 +    common_params_sampling sp;
-+    sp.temp  = config.temp;
++    sp.temp = config.temp;
 +    sp.top_k = config.top_k;
 +    sp.top_p = config.top_p;
 +    sp.min_p = config.min_p;
-+    sp.seed  = config.seed;
++    sp.seed = config.seed;
++    std::string user_grammar;
 +    if (!config.grammar.empty()) {
-+        sp.grammar = { COMMON_GRAMMAR_TYPE_USER,
-+                       grammar_with_root(config.grammar,
-+                                         config.grammar_root) };
++        user_grammar = grammar_with_root(config.grammar, config.grammar_root);
 +    }
-+    return sp;
++    try {
++        if (!user_grammar.empty()) {
++            sp.grammar = { COMMON_GRAMMAR_TYPE_USER, user_grammar };
++        } else if (chat != nullptr) {
++            const llama_vocab* vocab = llama_model_get_vocab(model);
++            sp.generation_prompt = chat->generation_prompt;
++            sp.grammar = { COMMON_GRAMMAR_TYPE_TOOL_CALLS, chat->grammar };
++            sp.grammar_lazy = chat->grammar_lazy;
++            common_sampling_add_preserved_tokens(
++              sp, vocab, chat->preserved_tokens);
++            common_sampling_add_grammar_triggers(
++              sp, vocab, chat->grammar_triggers);
++            // With the thinking tags, a lazy grammar stays dormant until the
++            // reasoning block closes: a tool-call tag inside it triggers
++            // nothing.
++            if (!chat->thinking_end_tags.empty()) {
++                sp.reasoning_budget_start =
++                  common_tokenize(vocab, chat->thinking_start_tag, false, true);
++                for (const std::string& tag : chat->thinking_end_tags) {
++                    if (!tag.empty()) {
++                        sp.reasoning_budget_end.push_back(
++                          common_tokenize(vocab, tag, false, true));
++                    }
++                }
++            }
++        }
++        return common_sampler_init(model, sp);
++    } catch (const std::exception& e) {
++        throw ModelError(std::string("failed to initialize sampler: ") +
++                         e.what());
++    }
 +}
 +
-+}
++} // namespace
 +
  void
  Model::initialize_context(const ModelConfig& model_config)
  {
-@@ -197,36 +329,15 @@ Model::initialize_context(const ModelConfig& model_config)
+@@ -197,36 +348,7 @@ Model::initialize_context(const ModelConfig& model_config)
          }
      }
  
@@ -239,19 +258,11 @@ diff --git a/src/model.cpp b/src/model.cpp
 -                            llama_sampler_init_temp(model_config.temp));
 -    llama_sampler_chain_add(sampler_,
 -                            llama_sampler_init_dist(model_config.seed));
-+    // llamafile: grammar-aware common_sampler instead of a raw chain. The
-+    // user's GBNF grammar (if any) rides along; generate() re-inits the
-+    // sampler per call, with the user grammar or the chat template's
-+    // tool-call grammar. common_grammar has no root-rule field, so
-+    // sampling_params() rewrites a grammar whose ModelConfig::grammar_root
-+    // is not "root".
-+    common_params_sampling sp = sampling_params(model_config);
-+    sampler_ = init_sampler(weights_->get_model(), sp,
-+                            "failed to initialize sampler (bad GBNF grammar?)");
++    sampler_ = init_sampler(weights_->get_model(), model_config);
  }
  
  std::vector<llama_token>
-@@ -304,6 +415,49 @@ parse_with_parser(const common_peg_arena& parser,
+@@ -304,6 +426,49 @@ parse_with_parser(const common_peg_arena& parser,
      }
  }
  
@@ -301,7 +312,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -316,11 +470,94 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+@@ -316,11 +481,21 @@ Model::generate(const std::vector<common_chat_msg>& messages,
      inputs.tools = tools;
      inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
      inputs.add_generation_prompt = true;
@@ -314,90 +325,17 @@ diff --git a/src/model.cpp b/src/model.cpp
      auto params =
        common_chat_templates_apply(weights_->get_templates(), inputs);
  
-+    // llamafile: re-init the sampler every call, with this turn's grammar.
-+    // common_sampler_reset() resets the chain but not the grammar: a grammar
-+    // that completed on the last turn would only allow EOG on this one, and
-+    // a turn without a grammar would keep the last turn's. An explicit user
-+    // grammar in ModelConfig takes precedence. Otherwise, when the chat
-+    // template provides a tool-calling grammar (or preserved tokens /
-+    // triggers), generation is constrained to syntactically valid tool
-+    // calls. Mirrors llama-server's wiring.
-+    common_params_sampling sp = sampling_params(config_);
-+    const char* sampler_error =
-+      "failed to initialize sampler (bad GBNF grammar?)";
-+    if (config_.grammar.empty() &&
-+        (!params.grammar.empty() || !params.grammar_triggers.empty() ||
-+         !params.preserved_tokens.empty())) {
-+        sampler_error = "failed to initialize tool-call sampler";
-+        sp.generation_prompt = params.generation_prompt;
-+        sp.grammar = { COMMON_GRAMMAR_TYPE_TOOL_CALLS, params.grammar };
-+        sp.grammar_lazy = params.grammar_lazy;
-+
-+        const llama_vocab* vocab = weights_->get_vocab();
-+
-+        // Tell the sampler where reasoning starts and ends: a lazy grammar
-+        // must not fire on a tool-call tag the model writes inside <think>.
-+        // With these set, common_sampler keeps the grammar dormant until the
-+        // reasoning block closes. Mirrors server-common.cpp.
-+        if (!params.thinking_end_tags.empty()) {
-+            sp.reasoning_budget_start =
-+              common_tokenize(vocab, params.thinking_start_tag,
-+                              /*add_special=*/false,
-+                              /*parse_special=*/true);
-+            for (const auto& tag : params.thinking_end_tags) {
-+                if (!tag.empty()) {
-+                    sp.reasoning_budget_end.push_back(
-+                      common_tokenize(vocab, tag,
-+                                      /*add_special=*/false,
-+                                      /*parse_special=*/true));
-+                }
-+            }
-+        }
-+
-+        // Resolve preserved-token strings to single token ids.
-+        for (const auto& t : params.preserved_tokens) {
-+            auto ids = common_tokenize(vocab, t,
-+                                       /*add_special=*/false,
-+                                       /*parse_special=*/true);
-+            if (ids.size() == 1) {
-+                sp.preserved_tokens.insert(ids[0]);
-+            }
-+        }
-+
-+        // WORD-type triggers become TOKEN-type when the word is a single
-+        // preserved token. Mirrors server-task.cpp.
-+        for (const auto& t : params.grammar_triggers) {
-+            if (t.type == COMMON_GRAMMAR_TRIGGER_TYPE_WORD) {
-+                auto ids = common_tokenize(vocab, t.value,
-+                                           /*add_special=*/false,
-+                                           /*parse_special=*/true);
-+                if (ids.size() == 1 &&
-+                    sp.preserved_tokens.count(ids[0])) {
-+                    common_grammar_trigger trig;
-+                    trig.type = COMMON_GRAMMAR_TRIGGER_TYPE_TOKEN;
-+                    trig.value = t.value;
-+                    trig.token = ids[0];
-+                    sp.grammar_triggers.push_back(std::move(trig));
-+                } else {
-+                    sp.grammar_triggers.push_back(t);
-+                }
-+            } else {
-+                sp.grammar_triggers.push_back(t);
-+            }
-+        }
-+    }
-+
-+    // Swap only once the new sampler exists: if init throws, sampler_
-+    // must still be the live one that ~Model frees.
++    // A sampler for this turn's grammar. The old one stays the live one, for
++    // ~Model, if init throws.
 +    common_sampler* sampler =
-+      init_sampler(weights_->get_model(), sp, sampler_error);
++      init_sampler(weights_->get_model(), config_, &params);
 +    common_sampler_free(sampler_);
 +    sampler_ = sampler;
 +
      // Tokenize the prompt
      std::vector<llama_token> prompt_tokens = tokenize(params.prompt.str());
      if (prompt_tokens.empty()) {
-@@ -330,11 +567,112 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+@@ -330,11 +505,112 @@ Model::generate(const std::vector<common_chat_msg>& messages,
      common_chat_input response;
      generate_from_tokens(prompt_tokens, callback, &response);
  
@@ -515,7 +453,7 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -415,15 +753,14 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
+@@ -415,15 +691,14 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
          i += batch_size;
      }
  
