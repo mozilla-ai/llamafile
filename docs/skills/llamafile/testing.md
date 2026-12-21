@@ -89,7 +89,8 @@ real thing.
    / `register_device: registered device Vulkan0` / `load_tensors: layer N
    assigned to device Vulkan0`. That capability line also tells you which speed
    paths are live (`bf16: 0` / `int dot: 0` / `KHR_coopmat` vs coopmat2 = the
-   build's glslc lacked them — see building.md).
+   device or its driver lacks them; the module compiles its shaders at run
+   time — see building.md).
 4. **Cross-check VRAM**: `nvidia-smi --query-compute-apps=process_name,used_memory
    --format=csv,noheader` should show the llamafile/`.ape` process holding memory.
 5. **Confirm output**: one chat/completion returns sane text.
@@ -134,6 +135,10 @@ Run `llamafile:check` to run all unit tests from the test suite.
   is expected to pass the whole suite.
 - the suite drives the **default GPU path** by default, so it also exercises
   the Metal/GPU cache caveat above — see "stale per-version cache"
+- every session starts its servers on port 8080 (`PORT=<n>` overrides it), so
+  two sessions at once need different ports: on the same one, a test's server
+  fails to bind (*"Server process exited before becoming ready"*) or a test
+  talks to the other session's server
 - more information and a user manual are available in `tests/integration/README.md`
 
 ### Run Specific Test

@@ -1,7 +1,7 @@
 diff --git a/tools/server/server-models-sched.cpp b/tools/server/server-models-sched.cpp
 --- a/llama.cpp/tools/server/server-models-sched.cpp
 +++ b/llama.cpp/tools/server/server-models-sched.cpp
-@@ -277,7 +277,12 @@ void server_models_sched::make_room(const std::string & name) {
+@@ -284,7 +284,12 @@ void server_models_sched::make_room(const std::string & name) {
          };
          if (!measured()) {
              SRV_INF("waiting for the memory measurement of model name=%s\n", name.c_str());
@@ -15,7 +15,7 @@ diff --git a/tools/server/server-models-sched.cpp b/tools/server/server-models-s
          }
      }
  
-@@ -298,9 +303,12 @@ void server_models_sched::make_room(const std::string & name) {
+@@ -308,9 +313,12 @@ void server_models_sched::make_room(const std::string & name) {
          // wait for unload to complete
          {
              std::unique_lock<std::mutex> lk(models.mutex);

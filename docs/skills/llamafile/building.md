@@ -169,7 +169,8 @@ prebuilt shared libraries produced by per-backend scripts in `llamafile/`:
 
 - `llamafile/cuda.sh`   → `ggml-cuda.so`   (needs `nvcc`; `CUDA_PATH`, default `/usr/local/cuda`)
 - `llamafile/rocm.sh`   → `ggml-rocm.so`   (needs `hipcc`; `ROCM_PATH`, default `/opt/rocm`)
-- `llamafile/vulkan.sh` → `ggml-vulkan.so` (needs `glslc` + SPIR-V headers + libvulkan)
+- `llamafile/vulkan.sh` → `ggml-vulkan.so` (needs CMake ≥ 3.22.1 + Python 3 + Vulkan headers + libvulkan;
+  downloads the pinned Shaderc sources on the first build)
 - `.bat` / `*_parallel.bat` variants build the Windows DLLs.
 
 `make_dylibs.sh` (if present) just wraps these for a release (writes to a
@@ -182,12 +183,10 @@ CUDA split-buffer removal). `cuda.sh`/`rocm.sh` share `build-functions.sh`;
 
 ### Verifying a GPU build actually succeeded (do not trust "Successfully built")
 
-The parallel compile launches each `nvcc`/`hipcc`/`glslc` in the background.
-`compile_gpu_sources_parallel` (cuda/rocm) now reaps each job and fails loudly,
-but `vulkan.sh`'s shader loops do **not** yet check per-job status — a single
-failed source can still be dropped while the link proceeds and prints
-"Successfully built" with a silently incomplete `.so`. So always confirm, don't
-assume:
+The parallel compile launches each `nvcc`/`hipcc` in the background.
+`compile_gpu_sources_parallel` (cuda/rocm) reaps each job and fails loudly, and
+`vulkan.sh` waits on each backend compile and stops at the first failure. Still
+confirm, don't assume:
 
 ```bash
 llamafile/cuda.sh --clean --output /tmp/ggml-cuda.so --minimize-size 2>&1 | tee /tmp/b.log
@@ -199,20 +198,36 @@ If a source fails to compile, fix the root cause (a new upstream cuBLAS call
 missing from TinyBLAS is a recurring one — see `update_llamacpp.md`), never let
 the "success" line stand in for a green build.
 
-### Vulkan speed paths depend on the glslc/SDK version
+### The Vulkan module embeds its shader compiler
 
-`vulkan.sh` probes the build host's `glslc` for shader extensions
-(coopmat, coopmat2, integer-dot, bf16, fp4/fp8) — mirroring upstream's
-`ggml-vulkan/CMakeLists.txt` `test_shader_extension_support`. Each probe that
-fails drops that acceleration pipeline from the shipped dylib (correct output,
-just slower on hardware that supports it). Distro `shaderc` (Ubuntu, SteamOS)
-is typically **too old** — it doesn't know `GL_EXT_integer_dot_product`,
-`GL_EXT_bfloat16`, `GL_NV_cooperative_matrix2`, and can't target
-`--target-env=vulkan1.4`. For a full-featured release Vulkan dylib, build on a
-host with a recent **LunarG Vulkan SDK** (1.4.x); after installing, `source`
-its `setup-env.sh` so `vulkan.sh` picks up the SDK's `glslc`, then re-run the
-build and confirm the probes now print "supported". Keep `vulkan.sh`'s probe
-list in sync with the CMakeLists (it must probe all seven feature tests).
+Since llama.cpp v1.2.0 the Vulkan backend compiles its shaders **at run
+time**: the module embeds the GLSL sources and a static Shaderc, and
+`ggml_vk_compile_shader()` compiles a shader variant the first time a device
+needs it. `vulkan.sh`/`vulkan.bat` therefore:
+
+1. build `shaderc_combined` with CMake from llama.cpp's own
+   `ggml/src/ggml-vulkan/cmake/shaderc` project, which downloads the Shaderc,
+   glslang, SPIRV-Tools and SPIRV-Headers revisions pinned in its
+   `sources.json` (set `SHADERC_SOURCE_DIR` to a Shaderc checkout populated
+   with `utils/git-sync-deps` to build offline);
+2. run `vulkan-shaders-gen <header> <source>` for the variant recipes
+   (`ggml-vulkan-shaders.hpp`, `ggml-vulkan-shader-variants.cpp`);
+3. run `cmake -P cmake/embed-shader-sources.cmake` for
+   `ggml-vulkan-shader-sources.cpp`;
+4. compile every `ggml-vulkan/*.cpp` plus the two generated sources and link
+   them with the Shaderc archive.
+
+`glslc` and the system SPIR-V headers are not used: the shader extensions the
+module supports (coopmat, coopmat2, integer-dot, bf16, fp4/fp8) are decided
+by the pinned Shaderc and by the device at run time, not by the build host.
+The Vulkan headers (`vulkan/vulkan.hpp`) still come from the host or the
+LunarG SDK and decide which extension code paths `ggml-vulkan.cpp` compiles,
+so the build log prints their `VK_HEADER_VERSION`. On Windows the Shaderc
+build must use the static CRT like the DLL (`vulkan.bat` passes
+`CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`).
+
+When a bump changes `ggml-vulkan/CMakeLists.txt` or `cmake/shaderc*`, diff them
+against the two scripts: they mirror that build by hand.
 
 ### CUDA `--minimize-size` drops IQ-quant kernels (CPU fallback)
 

@@ -66,16 +66,19 @@ LLAMA_SRCS_CPP := \
 	llama.cpp/src/models/bailingmoe3.cpp \
 	llama.cpp/src/models/beam.cpp \
 	llama.cpp/src/models/bert.cpp \
+	llama.cpp/src/models/bienenelfe1.cpp \
 	llama.cpp/src/models/bitnet.cpp \
 	llama.cpp/src/models/bloom.cpp \
 	llama.cpp/src/models/chameleon.cpp \
 	llama.cpp/src/models/chatglm.cpp \
 	llama.cpp/src/models/clef-omni.cpp \
 	llama.cpp/src/models/clef.cpp \
+	llama.cpp/src/models/clef2.cpp \
 	llama.cpp/src/models/clip.cpp \
 	llama.cpp/src/models/clover-moe.cpp \
 	llama.cpp/src/models/codeshell.cpp \
 	llama.cpp/src/models/cogvlm.cpp \
+	llama.cpp/src/models/cohere-asr-v2.cpp \
 	llama.cpp/src/models/cohere2.cpp \
 	llama.cpp/src/models/cohere2moe.cpp \
 	llama.cpp/src/models/command-r.cpp \
@@ -131,7 +134,6 @@ LLAMA_SRCS_CPP := \
 	llama.cpp/src/models/k2-horizon.cpp \
 	llama.cpp/src/models/kimi-k31.cpp \
 	llama.cpp/src/models/kokoro.cpp \
-	llama.cpp/src/models/kolibri1.cpp \
 	llama.cpp/src/models/lfm-base.cpp \
 	llama.cpp/src/models/lfm3.cpp \
 	llama.cpp/src/models/lilicorr.cpp \
@@ -406,6 +408,7 @@ MTMD_SRCS_CPP := \
 	llama.cpp/tools/mtmd/models/chatterbox-gen.cpp \
 	llama.cpp/tools/mtmd/models/chatterbox-spkenc.cpp \
 	llama.cpp/tools/mtmd/models/cogvlm.cpp \
+	llama.cpp/tools/mtmd/models/cohere-asr-v2.cpp \
 	llama.cpp/tools/mtmd/models/deepseekocr.cpp \
 	llama.cpp/tools/mtmd/models/deepseekocr2.cpp \
 	llama.cpp/tools/mtmd/models/deepseek4v.cpp \
@@ -414,6 +417,7 @@ MTMD_SRCS_CPP := \
 	llama.cpp/tools/mtmd/models/dots3note.cpp \
 	llama.cpp/tools/mtmd/models/drama3-gen.cpp \
 	llama.cpp/tools/mtmd/models/exaone4_5.cpp \
+	llama.cpp/tools/mtmd/models/fish-rt-a.cpp \
 	llama.cpp/tools/mtmd/models/fish-s2-gen.cpp \
 	llama.cpp/tools/mtmd/models/fish-s2-spkenc.cpp \
 	llama.cpp/tools/mtmd/models/gemma4a.cpp \
@@ -460,6 +464,7 @@ MTMD_SRCS_CPP := \
 	llama.cpp/tools/mtmd/models/qwen3tts-gen.cpp \
 	llama.cpp/tools/mtmd/models/qwen3tts-spkenc.cpp \
 	llama.cpp/tools/mtmd/models/qwen3vl.cpp \
+	llama.cpp/tools/mtmd/models/reverb.cpp \
 	llama.cpp/tools/mtmd/models/sensenova-u1.cpp \
 	llama.cpp/tools/mtmd/models/siglip.cpp \
 	llama.cpp/tools/mtmd/models/snake-vae.cpp \
@@ -494,12 +499,32 @@ VENDOR_HASH_OBJS := \
 	$(VENDOR_HASH_SRCS_C:%.c=o/$(MODE)/%.c.o) \
 	$(VENDOR_HASH_SRCS_CPP:%.cpp=o/$(MODE)/%.cpp.o)
 
+# Vendored Wuffs image decoder, linked into mtmd by upstream as vendor::wuffs.
+# v1.2.0 replaced stb_image with it: mtmd-helper.cpp decodes images through the
+# three wuffs_image_*() wrappers in wuffs-image.c, which call Wuffs' drop-in
+# replacement for the stb_image API (WUFFS_CONFIG__ENABLE_DROP_IN_REPLACEMENT__STB
+# in wuffs-config.h), compiled by wuffs-v0.4-impl.c. That drop-in defines
+# stbi_load_from_memory(), stbi_image_free() and friends as external symbols,
+# so these objects must not be linked together with third_party/stb's
+# stb_image.o. llamafile/image.cpp calls the same stbi_*() functions and
+# resolves them here, as it resolved them to mtmd-helper.cpp's stb_image
+# implementation before: what the TUI accepts as an image is what mtmd decodes.
+VENDOR_WUFFS_SRCS_C := \
+	llama.cpp/vendor/wuffs/wuffs-image.c \
+	llama.cpp/vendor/wuffs/wuffs-v0.4-impl.c
+
+VENDOR_WUFFS_OBJS := $(VENDOR_WUFFS_SRCS_C:%.c=o/$(MODE)/%.c.o)
+
 MTMD_OBJS := \
 	$(MTMD_SRCS_CPP:%.cpp=o/$(MODE)/%.cpp.o) \
-	$(VENDOR_HASH_OBJS)
+	$(VENDOR_HASH_OBJS) \
+	$(VENDOR_WUFFS_OBJS)
 
 # sha256.c reaches for "rotate-bits/rotate-bits.h" next to it
 $(VENDOR_HASH_OBJS): private CPPFLAGS += -iquote llama.cpp/vendor/hash
+
+# third-party code: no warnings, as upstream builds it
+o/$(MODE)/llama.cpp/vendor/wuffs/wuffs-v0.4-impl.c.o: private CCFLAGS += -w
 
 # ==============================================================================
 # cpp-httplib (HTTP library for server)
@@ -592,6 +617,7 @@ TOOL_SERVER_SRCS := \
 	llama.cpp/tools/server/server-models.cpp \
 	llama.cpp/tools/server/server-queue.cpp \
 	llama.cpp/tools/server/server-schema.cpp \
+	llama.cpp/tools/server/server-service.cpp \
 	llama.cpp/tools/server/server-stream.cpp \
 	llama.cpp/tools/server/server-task.cpp \
 	llama.cpp/tools/server/server-tools.cpp

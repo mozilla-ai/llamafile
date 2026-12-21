@@ -57,8 +57,8 @@ differs from the one that produced the cached dylib (a submodule bump,
 a patch change), remove that directory first, or point `HOME` at an
 empty directory.
 
-The Metal sources come from llama.cpp's ggml (1.2.0 as of llama.cpp
-v1.1.1), while transcribe.cpp builds its graphs with its own vendored
+The Metal sources come from llama.cpp's ggml (1.3.0 as of llama.cpp
+v1.2.0), while transcribe.cpp builds its graphs with its own vendored
 ggml (1.1.0 as of transcribe.cpp v0.6.0). The two versions agree on
 everything that crosses the backend boundary once
 `transcribe.cpp.patches` has moved transcribe.cpp's own `device_uuid`

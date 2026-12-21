@@ -1,7 +1,7 @@
 diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 --- a/llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c
-@@ -1389,6 +1389,15 @@ void ggml_compute_forward_mul_mat(
+@@ -1411,6 +1411,15 @@ void ggml_compute_forward_mul_mat(
  
      // TODO: extract to "extra_op"
  #if GGML_USE_LLAMAFILE
@@ -17,7 +17,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
      // broadcast factors
      const int64_t r2 = ne12 / ne02;
      const int64_t r3 = ne13 / ne03;
-@@ -1698,6 +1707,30 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1738,6 +1747,30 @@ static void ggml_compute_forward_mul_mat_id(
      const struct ggml_tensor * src1 = dst->src[1];
      const struct ggml_tensor * ids = dst->src[2];
  
@@ -48,7 +48,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
      GGML_TENSOR_BINARY_OP_LOCALS
  
      const int ith = params->ith;
-@@ -1838,6 +1871,24 @@ static void ggml_compute_forward_mul_mat_id(
+@@ -1879,6 +1912,24 @@ static void ggml_compute_forward_mul_mat_id(
          const int64_t nr0 = ne01;
          const int64_t nr1 = cne1;
  
@@ -73,7 +73,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
          int chunk_size = 16;
          if (nr0 == 1 || nr1 == 1) {
              chunk_size = 64;
-@@ -3044,6 +3095,11 @@ struct ggml_cplan ggml_graph_plan(
+@@ -3085,6 +3136,11 @@ struct ggml_cplan ggml_graph_plan(
                          // Workspace for tiled (see tiled.h)
                          cur = GGML_PAD(cur, 64);
                          cur += ggml_tiled_wdata_size(n_tasks, node);
@@ -85,7 +85,7 @@ diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
                      } break;
                  case GGML_OP_MUL_MAT_ID:
                      {
-@@ -3066,6 +3122,19 @@ struct ggml_cplan ggml_graph_plan(
+@@ -3107,6 +3163,19 @@ struct ggml_cplan ggml_graph_plan(
                          // Workspace for tiled (see tiled.h)
                          cur = GGML_PAD(cur, 64);
                          cur += ggml_tiled_wdata_size(n_tasks, node);
