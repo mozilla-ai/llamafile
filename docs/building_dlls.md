@@ -7,6 +7,7 @@ This document provides instructions to replicate our Windows DLL builds.
 - [CUDA 12.9.1](https://developer.nvidia.com/cuda-12-9-1-download-archive?target_os=Windows&target_arch=x86_64&target_version=11)
 - [AMD HIP SDK](https://www.amd.com/en/developer/resources/rocm-hub/hip-sdk.html) 7.1.1
 - [Vulkan SDK](https://vulkan.lunarg.com/sdk/home#windows) 1.4.341.1
+- [CMake](https://cmake.org/download/) 3.22.1 or newer and [Python 3](https://www.python.org/downloads/windows/), both in `PATH` (the Vulkan build compiles the Shaderc library it embeds, and downloads its sources the first time)
 
 # In the MSYS shell
 
