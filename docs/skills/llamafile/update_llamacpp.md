@@ -260,7 +260,15 @@ hardware/platforms and report them in the PR:
       (`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' ...`): a shell without job
       control starts `&` jobs with `SIGINT` ignored, so the server ignores it
       until it installs its own handlers after the model load, which looks like
-      a hang
+      a hang. On Windows the same check is Ctrl+C in a console, which
+      Cosmopolitan delivers as `SIGINT`: the server exits 0, and a second
+      Ctrl+C ends it at once with exit code 1. A process started under `sshd`
+      inherits the "ignore Ctrl+C" attribute, so a test has to clear it
+      (`SetConsoleCtrlHandler(NULL, FALSE)`) before it starts the server in its
+      own console (`CREATE_NEW_CONSOLE`), and send the event from a helper
+      attached to that console (`AttachConsole`, then
+      `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)`); otherwise the event never
+      arrives and every build looks stuck
 - [ ] Long-run stability (the `cv.wait` / futex class only shows after hours)
 
 **Reconciled a GPU-only patch?** The host build compiles none of the GPU backends

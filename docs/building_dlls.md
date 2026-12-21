@@ -62,7 +62,7 @@ llamafile\cuda_parallel.bat
 llamafile\rocm_parallel.bat
 ```
 
-- run Vulkan build as follows (parallel is not needed, this is usually much faster than the other two):
+- run Vulkan build as follows (parallel is not needed, this is usually much faster than the other two). The first run also builds Shaderc, which took most of 13 minutes on a 6-core machine; later runs reuse it and finish in seconds:
 ```
 llamafile\vulkan.bat
 ```
