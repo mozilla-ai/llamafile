@@ -24,7 +24,7 @@ Older builds (and llamafiles built on them) will still be available, check out o
 Here are the features we brought into our development branch before merging with main.
 Most of them were brought in from previous versions of llamafile, and all credit goes
 to their original authors <3. Some (including new build for easier sync with upstream
-llama.cpp, mtmd API support, intregration tests, skill docs, HTTP chat client for combined
+llama.cpp, mtmd API support, integration tests, skill docs, HTTP chat client for combined
 mode) are new.
 
 20260317
