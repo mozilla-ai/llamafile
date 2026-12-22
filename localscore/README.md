@@ -75,7 +75,7 @@ Example:
 #### MacOS/Linux
 ```bash
 # Download a llamafile from Hugging Face
-curl -O https://huggingface.co/Mozilla/Llama-3.2-1B-Instruct-llamafile/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.llamafile
+curl -L -O https://huggingface.co/Mozilla/Llama-3.2-1B-Instruct-llamafile/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.llamafile
 
 # Run LocalScore
 chmod +x Llama-3.2-1B-Instruct-Q4_K_M.llamafile
@@ -85,7 +85,8 @@ chmod +x Llama-3.2-1B-Instruct-Q4_K_M.llamafile
 #### Windows
 Download any llamafile smaller than 4GB from Hugging Face and run it.
 ```powershell
-Llama-3.2-1B-Instruct-Q4_K_M.llamafile.exe --bench
+Rename-Item Llama-3.2-1B-Instruct-Q4_K_M.llamafile Llama-3.2-1B-Instruct-Q4_K_M.llamafile.exe
+.\Llama-3.2-1B-Instruct-Q4_K_M.llamafile.exe --bench
 ```
 
 ### Option 4: Run LocalScore from Llamafile
