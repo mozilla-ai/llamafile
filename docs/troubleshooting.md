@@ -132,6 +132,22 @@ through CLI, it can be permanently disabled by adding the following in
 enabled=false
 ```
 
+### Windows: crash while loading a multimodal model with Vulkan
+
+If llamafile exits with `SIGSEGV` while loading a model with `--gpu vulkan`
+and `--mmproj`, try keeping the projector on the CPU. Add
+`--no-mmproj-offload` to your command:
+
+```powershell
+.\llamafile.exe --gpu vulkan -m model.gguf --mmproj mmproj.gguf --no-mmproj-offload
+```
+
+This leaves Vulkan available for the language model. If your executable
+already bundles the model and projector, pass just `--no-mmproj-offload`
+provided the [embedded arguments](creating_llamafiles.md) include `...`.
+See [#1083](https://github.com/mozilla-ai/llamafile/issues/1083) for the
+Windows configuration and models where this worked.
+
 ### Vulkan on NVIDIA GPUs
 
 When llamafile runs on Vulkan with some NVIDIA GPUs (with `--gpu vulkan`,
