@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdlib.h>
 #include <string>
 #include <unistd.h>
 
@@ -231,12 +232,10 @@ TEST(nonsensical_inputs) {
     CHECK_EQ(-1, yn, "no dimensions written when refused");
 }
 
-// Our build of the image library has PNM, TGA, BMP and the rest compiled out
-// (see third_party/stb/stb_image.c), and GIF caps dimensions at 16 bits, so
 // PNG is the format to synthesize: it's what /upload accepts, it's what the
 // bug was reported on, and deflate's uncompressed blocks let us build one from
-// raw bytes without a compression library. The image is 8-bit grayscale, which
-// the library converts to RGB because print_image() asks for three channels.
+// raw bytes without a compression library. The image is 8-bit grayscale unless
+// a pixel and its PNG color type say otherwise.
 static unsigned crc32_of(const unsigned char *p, size_t n) {
     static unsigned tab[256];
     for (unsigned i = 0; i < 256; ++i) {
@@ -297,12 +296,13 @@ static void png_chunk(std::string *png, const char *type, const std::string &dat
     png->append(tail, sizeof(tail));
 }
 
-static std::string make_image(int w, int h) {
+static std::string make_image(int w, int h, const std::string &pixel = "\x40", char color_type = 0) {
     std::string raw;
-    raw.reserve((size_t)(w + 1) * h);
+    raw.reserve((size_t)(w * pixel.size() + 1) * h);
     for (int y = 0; y < h; ++y) {
         raw += '\0'; // filter type 0: no filtering
-        raw.append((size_t)w, '\x40');
+        for (int x = 0; x < w; ++x)
+            raw += pixel;
     }
     std::string idat = deflate_uncompressed(raw);
 
@@ -314,7 +314,7 @@ static std::string make_image(int w, int h) {
         ihdr += (char)(dims[i] >> 8);
         ihdr += (char)dims[i];
     }
-    const char fields[] = {8, 0, 0, 0, 0}; // bit depth, color type, compression, filter, interlace
+    const char fields[] = {8, color_type, 0, 0, 0}; // bit depth, color type, compression, filter, interlace
     ihdr.append(fields, sizeof(fields));
 
     std::string png = "\x89PNG\r\n\x1a\n";
@@ -344,6 +344,94 @@ TEST(print_image_end_to_end) {
     CHECK(print_image(fd, small, 80) > 0, "print_image draws a 320x240 image");
     CHECK(print_image(fd, make_image(1000, 10), 80) > 0, "print_image draws a 1000x10 image");
     close(fd);
+}
+
+TEST(translucent_pixels_keep_their_color) {
+    // mtmd drops the alpha channel of the copy the model gets, and the preview
+    // has to show those colors, not ones scaled by alpha
+    std::string red = make_image(4, 4, std::string("\xff\x00\x00\x80", 4), 6); // RGBA
+    CHECK(is_image(red), "is_image accepts an RGBA PNG");
+
+    setenv("COLORTERM", "truecolor", 1);
+    int fds[2];
+    CHECK(pipe(fds) == 0, "opened a pipe");
+    // two columns: a pipe has no terminal size, and two cells fit its buffer
+    CHECK(print_image(fds[1], red, 2) > 0, "print_image draws an RGBA image");
+    close(fds[1]);
+    char buf[512] = {0};
+    ssize_t n = read(fds[0], buf, sizeof(buf) - 1);
+    close(fds[0]);
+    CHECK(n > 0, "print_image wrote the preview");
+
+    int r = -1, g = -1, b = -1;
+    CHECK_EQ(3, sscanf(buf, "\033[38;2;%d;%d;%dm", &r, &g, &b), "preview starts with a truecolor cell");
+    CHECK_EQ(255, r, "red of a half-transparent red pixel");
+    CHECK_EQ(0, g, "green of a half-transparent red pixel");
+    CHECK_EQ(0, b, "blue of a half-transparent red pixel");
+}
+
+// little-endian fields of the BMP and TGA headers below
+static void put16(std::string *s, unsigned v) {
+    *s += (char)v;
+    *s += (char)(v >> 8);
+}
+
+static void put32(std::string *s, unsigned v) {
+    put16(s, v & 0xffff);
+    put16(s, v >> 16);
+}
+
+TEST(is_image_follows_the_decoder) {
+    // /upload takes a file as an image when is_image() does, and is_image()
+    // asks the decoder mtmd uses. These are 2x2 images of each format that can
+    // be written out by hand.
+    const std::string rgb(12, '\x40');
+
+    std::string pgm = "P5\n2 2\n255\n" + std::string(4, '\x40');
+    pgm.append(8, '\n'); // trailing bytes: get_image_type() wants 16 to look at
+    std::string ppm = "P6\n2 2\n255\n" + rgb;
+
+    std::string bmp = "BM";
+    put32(&bmp, 14 + 40 + 16); // file size
+    put32(&bmp, 0);
+    put32(&bmp, 14 + 40);      // offset of the pixels
+    put32(&bmp, 40);           // BITMAPINFOHEADER
+    put32(&bmp, 2);            // width
+    put32(&bmp, 2);            // height
+    put16(&bmp, 1);            // planes
+    put16(&bmp, 24);           // bits per pixel
+    put32(&bmp, 0);            // no compression
+    put32(&bmp, 16);           // two rows of 6 bytes, padded to 8
+    put32(&bmp, 2835);
+    put32(&bmp, 2835);
+    put32(&bmp, 0);
+    put32(&bmp, 0);
+    bmp.append(16, '\x40');
+
+    std::string tga;
+    tga += '\0';               // no image id
+    tga += '\0';               // no color map
+    tga += '\2';               // uncompressed true color
+    tga.append(5, '\0');       // color map specification
+    put16(&tga, 0);
+    put16(&tga, 0);
+    put16(&tga, 2);            // width
+    put16(&tga, 2);            // height
+    tga += (char)24;           // bits per pixel
+    tga += '\0';
+    tga += rgb;
+
+    CHECK(is_image(make_image(2, 2)), "PNG");
+    CHECK(is_image(pgm), "PGM");
+    CHECK(is_image(ppm), "PPM");
+    CHECK(is_image(bmp), "BMP");
+    CHECK(is_image(tga), "TGA");
+
+    // recognized by get_image_type(), but llama.cpp's decoder has no module for it
+    std::string hdr = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n";
+    hdr += std::string("\x80\x80\x80\x81", 4);
+    CHECK_EQ(IMAGE_TYPE_HDR, get_image_type(hdr), "Radiance HDR is recognized");
+    CHECK(!is_image(hdr), "Radiance HDR is not an image the model can be sent");
 }
 
 int main(int argc, char *argv[]) {

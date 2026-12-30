@@ -20,18 +20,20 @@
 
 namespace lf {
 
+// What get_image_type() recognizes. "decoded" marks the formats is_image()
+// accepts: the ones llama.cpp's image decoder (vendor/wuffs) has a module for.
 enum ImageType {
     IMAGE_TYPE_UNKNOWN,
-    IMAGE_TYPE_PNG, // supported by stb
-    IMAGE_TYPE_JPG, // supported by stb
-    IMAGE_TYPE_GIF, // supported by stb
-    IMAGE_TYPE_BMP, // supported by stb
-    IMAGE_TYPE_TGA, // supported by stb
-    IMAGE_TYPE_HDR, // supported by stb
-    IMAGE_TYPE_PGM, // supported by stb
-    IMAGE_TYPE_PPM, // supported by stb
-    IMAGE_TYPE_PIC, // supported by stb
-    IMAGE_TYPE_PSD, // partially supported by stb
+    IMAGE_TYPE_PNG, // decoded
+    IMAGE_TYPE_JPG, // decoded
+    IMAGE_TYPE_GIF, // decoded
+    IMAGE_TYPE_BMP, // decoded
+    IMAGE_TYPE_TGA, // decoded
+    IMAGE_TYPE_HDR,
+    IMAGE_TYPE_PGM, // decoded
+    IMAGE_TYPE_PPM, // decoded
+    IMAGE_TYPE_PIC,
+    IMAGE_TYPE_PSD,
     IMAGE_TYPE_WEBM,
     IMAGE_TYPE_WEBP,
     IMAGE_TYPE_AVIF,

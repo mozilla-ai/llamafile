@@ -26,7 +26,8 @@
 #include "macros.h"
 #include "xterm.h"
 
-// STB image libraries (from third_party via -isystem)
+// stb's API, from third_party via -isystem. the stbi_*() functions are
+// implemented by the decoder mtmd links (see llama.cpp/BUILD.mk).
 #include "stb/stb_image.h"
 #include "stb/stb_image_resize2.h"
 
@@ -258,12 +259,18 @@ bool image_scaled_dims(int width, int height, int max_width, int max_rows, int *
  */
 int print_image(int fd, const std::string_view &image, int max_width) {
 
-    // load image
+    // load image as RGBA and drop the alpha channel, as mtmd does for the copy
+    // the model gets. asked for three channels, the decoder scales by alpha.
     int width, height, channels;
     unsigned char *img = stbi_load_from_memory((const unsigned char *)image.data(), image.size(),
-                                               &width, &height, &channels, 3);
+                                               &width, &height, &channels, 4);
     if (!img)
         return -1;
+    for (size_t i = 0, n = (size_t)width * (size_t)height; i < n; ++i) {
+        img[3 * i + 0] = img[4 * i + 0];
+        img[3 * i + 1] = img[4 * i + 1];
+        img[3 * i + 2] = img[4 * i + 2];
+    }
 
     // get terminal info
     bool use_rgb = is_rgb_terminal();

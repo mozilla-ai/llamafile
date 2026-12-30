@@ -260,6 +260,13 @@ compiles Wuffs' drop-in replacement for the stb_image API
 symbols: `llamafile/image.cpp` calls those and resolves them here, as it
 resolved them to `mtmd-helper.cpp`'s `STB_IMAGE_IMPLEMENTATION` before, and a
 binary that links mtmd must not also link `third_party/stb`'s `stb_image.o`.
+Two things differ from stb. Upstream's `wuffs-config.h` enables the PNG, JPEG,
+GIF, BMP, TGA and PNM decoders, so Radiance HDR, PSD and PIC files, which stb
+decoded, are no longer images to mtmd, `is_image()` or `/upload`. And asked for
+three channels the drop-in scales the colors by alpha where stb dropped the
+alpha channel: `print_image()` asks for four and drops it, as `wuffs-image.c`
+does for the copy the model gets. `tests/print_image_test.cpp` links this
+decoder and checks both.
 Wuffs' license is appended to `llamafile-files/common/license.cpp`, and so is
 `licenses/LICENSE-shaderc` (Shaderc, glslang and SPIRV-Tools, which the Vulkan
 module links since v1.2.0), as upstream's generated list has it.
