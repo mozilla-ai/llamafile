@@ -93,7 +93,7 @@ static void print_wrapper_help(void) {
 // load degrades silently here; transcribe.cpp reports the missing
 // backend itself, with wording that matches its own CLI.
 //
-// The dylib is built from llama.cpp's ggml (1.2.0 as of llama.cpp v1.1.1)
+// The dylib is built from llama.cpp's ggml (1.3.0 as of llama.cpp v1.2.0)
 // but runs graphs built by transcribe.cpp's own vendored ggml (1.1.0 as of
 // transcribe.cpp v0.6.0). That only works while both trees agree on the
 // backend interface structs, struct ggml_tensor, ggml_cgraph, the

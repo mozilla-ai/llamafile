@@ -85,14 +85,17 @@ o/$(MODE)/tests/path_args_test: \
 # height and computed the destination size in int, so a valid PNG one pixel wide
 # and 223,697 pixels tall wrapped 80 * 17,895,760 * 3 down to 15,104 bytes and
 # the resize library wrote the full 4.29 GB past that buffer. Asserts the
-# destination stays bounded for any dimensions an image claims. Links the same
-# objects extract_data_uris_test needs for image.o.
+# destination stays bounded for any dimensions an image claims, that the preview
+# keeps the colors of translucent pixels, and which formats is_image() accepts.
+# Links the image decoder the executables link (Wuffs' stb drop-in, from
+# llama.cpp's mtmd objects) and not third_party/stb's stb_image.o.
 
 PRINT_IMAGE_TEST_DEPS := \
 	o/$(MODE)/llamafile/image.o \
 	o/$(MODE)/llamafile/xterm.o \
 	o/$(MODE)/llamafile/string.o \
-	o/$(MODE)/third_party/stb/stb.a
+	o/$(MODE)/llama.cpp/vendor/wuffs/wuffs-v0.4-impl.c.o \
+	o/$(MODE)/third_party/stb/stb_image_resize2.o
 
 o/$(MODE)/tests/print_image_test.o: tests/print_image_test.cpp
 	@mkdir -p $(@D)

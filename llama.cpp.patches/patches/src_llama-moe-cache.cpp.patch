@@ -1,0 +1,64 @@
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+--- a/llama.cpp/src/llama-moe-cache.cpp
++++ b/llama.cpp/src/llama-moe-cache.cpp
+@@ -9,6 +9,11 @@
+ 
+ #include "ggml-cpp.h"
+ 
++#if defined(__COSMOPOLITAN__)
++#include <cosmo.h>
++#include <unistd.h>
++#endif
++
+ #include <algorithm>
+ #include <array>
+ #include <cerrno>
+@@ -816,7 +821,7 @@ struct moe_cache_pins {
+     struct entry {
+         size_t size;
+         size_t refs;
+-        void (*unpin)(void *);
++        void (GGML_CALL *unpin)(void *);
+     };
+ 
+     struct table_t {
+@@ -869,8 +874,9 @@ struct moe_cache_pins {
+             return 0;
+         }
+ 
+-        auto * pin_fn   = (bool (*)(void *, size_t)) ggml_backend_reg_get_proc_address(reg, "ggml_backend_register_host_buffer");
+-        auto * unpin_fn = (void (*)(void *))         ggml_backend_reg_get_proc_address(reg, "ggml_backend_unregister_host_buffer");
++        // GGML_CALL: these run inside the GPU module
++        auto * pin_fn   = (bool (GGML_CALL *)(void *, size_t)) ggml_backend_reg_get_proc_address(reg, "ggml_backend_register_host_buffer");
++        auto * unpin_fn = (void (GGML_CALL *)(void *))         ggml_backend_reg_get_proc_address(reg, "ggml_backend_unregister_host_buffer");
+         if (pin_fn == nullptr || unpin_fn == nullptr) {
+             return 0;
+         }
+@@ -919,13 +925,26 @@ struct moe_cache_pins {
+         ggml_backend_dev_memory(ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU), &ram_free, &ram_total);
+         const size_t margin = 4ull*1024*1024*1024;
+         size_t budget       = ram_total/2 > margin ? ram_total/2 - margin : 0;
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(__COSMOPOLITAN__)
+         size_t n_dev = 0;
+         for (const auto & d : model.devices) {
+             if (ggml_backend_dev_backend_reg(d.dev) == reg) {
+                 n_dev++;
+             }
+         }
++#if defined(__COSMOPOLITAN__)
++        // one binary for every OS: the Windows rules are chosen at run time
++        if (IsWindows()) {
++            // the CPU device reports the available memory only when built for _WIN32
++            const long n_avail   = sysconf(_SC_AVPHYS_PAGES);
++            const long page_size = sysconf(_SC_PAGESIZE);
++            if (n_avail > 0 && page_size > 0) {
++                ram_free = (size_t) n_avail * (size_t) page_size;
++            }
++        } else {
++            n_dev = 0;
++        }
++#endif
+         if (n_dev > 1) {
+             budget /= n_dev;
+         }

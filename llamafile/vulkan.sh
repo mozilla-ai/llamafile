@@ -7,16 +7,25 @@
 # not vendor-specific compilers.
 #
 # Build process:
-#   1. Build vulkan-shaders-gen tool (C++17)
-#   2. Generate shader C++ files from GLSL compute shaders using glslc
-#   3. Compile the ggml-vulkan backend sources with generated shaders
-#   4. Compile core GGML sources
-#   5. Link into ggml-vulkan.so
+#   1. Build Shaderc (libshaderc_combined.a) from the sources pinned by
+#      llama.cpp, with CMake
+#   2. Build vulkan-shaders-gen and generate the shader variant recipes
+#   3. Embed the GLSL shader sources in a C++ file
+#   4. Compile the ggml-vulkan backend sources with the generated files
+#   5. Compile core GGML sources
+#   6. Link into ggml-vulkan.so
+#
+# The module carries its own shader compiler: every shader variant is
+# compiled from the embedded GLSL the first time a device needs it, so the
+# shader extensions it can use do not depend on the build host's toolchain.
 #
 # Requirements:
-#   - Vulkan SDK with glslc compiler
 #   - C++17 compatible compiler (g++ or clang++)
-#   - libvulkan development files
+#   - CMake 3.22.1 or newer and Python 3 (for the Shaderc build)
+#   - Network access on the first build, to download the pinned Shaderc,
+#     glslang, SPIRV-Tools and SPIRV-Headers sources; or SHADERC_SOURCE_DIR
+#     pointing at a Shaderc checkout populated with utils/git-sync-deps
+#   - Vulkan headers (vulkan/vulkan.hpp) and libvulkan development files
 #
 # Usage:
 #   ./vulkan.sh              # Build with auto-detected parallelism
@@ -59,50 +68,32 @@ if [ -z "$CXX" ]; then
     exit 1
 fi
 
-# Find glslc (Vulkan shader compiler)
-GLSLC="${GLSLC:-$(command -v glslc 2>/dev/null)}"
-if [ -z "$GLSLC" ]; then
-    # Try common Vulkan SDK locations
-    if [ -n "$VULKAN_SDK" ] && [ -x "$VULKAN_SDK/bin/glslc" ]; then
-        GLSLC="$VULKAN_SDK/bin/glslc"
-    elif [ -x "/usr/bin/glslc" ]; then
-        GLSLC="/usr/bin/glslc"
-    else
-        echo "Error: glslc not found. Please install the Vulkan SDK."
-        echo "  Linux (Ubuntu/Debian): sudo apt install vulkan-sdk spirv-headers"
-        echo "  Linux (Fedora): sudo dnf install vulkan-tools shaderc spirv-headers-devel"
-        echo "  Linux (Arch): sudo pacman -S vulkan-devel shaderc spirv-headers"
-        echo "  macOS: brew install vulkan-sdk"
-        echo "  Or set VULKAN_SDK environment variable"
-        exit 1
-    fi
+# The Shaderc build needs CMake and Python 3
+CMAKE="${CMAKE:-$(command -v cmake 2>/dev/null)}"
+if [ -z "$CMAKE" ]; then
+    echo "Error: cmake not found. It builds the Shaderc library the module embeds."
+    exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "Error: python3 not found. The Shaderc build (SPIRV-Tools) requires it."
+    exit 1
 fi
 
-# Find SPIR-V headers (required by ggml-vulkan.cpp since llama.cpp PR #21572).
-# Probe the same cascade as the C++ source, plus VULKAN_SDK. For each hit,
-# strip the matched relative path off to get the -I root.
-SPIRV_INCLUDE=""
-probe() {
-    local rel="$1" base
-    for base in \
-        "$VULKAN_SDK/include" \
-        /usr/include \
-        /usr/local/include
-    do
-        [ -z "$base" ] && continue
-        if [ -f "$base/$rel" ]; then
-            SPIRV_INCLUDE="-I$base"
-            return 0
-        fi
-    done
-    return 1
-}
-probe spirv/unified1/spirv.hpp || probe spirv-headers/spirv.hpp || probe spirv.hpp || true
-if [ -z "$SPIRV_INCLUDE" ]; then
-    echo "Error: SPIR-V headers not found (spirv.hpp). Required by ggml-vulkan.cpp."
-    echo "  Linux (Ubuntu/Debian): sudo apt install spirv-headers"
-    echo "  Linux (Fedora): sudo dnf install spirv-headers-devel"
-    echo "  Linux (Arch): sudo pacman -S spirv-headers"
+# Find the Vulkan headers. The SPIR-V headers and the Shaderc headers come from
+# the Shaderc build below.
+VULKAN_INCLUDE=""
+for base in "$VULKAN_SDK/include" /usr/include /usr/local/include /opt/homebrew/include; do
+    if [ -f "$base/vulkan/vulkan.hpp" ]; then
+        VULKAN_INCLUDE="-I$base"
+        break
+    fi
+done
+if [ -z "$VULKAN_INCLUDE" ]; then
+    echo "Error: Vulkan headers not found (vulkan/vulkan.hpp)."
+    echo "  Linux (Ubuntu/Debian): sudo apt install libvulkan-dev"
+    echo "  Linux (Fedora): sudo dnf install vulkan-headers vulkan-loader-devel"
+    echo "  Linux (Arch): sudo pacman -S vulkan-headers vulkan-icd-loader"
+    echo "  macOS: brew install vulkan-headers vulkan-loader molten-vk"
     echo "  Or install the LunarG Vulkan SDK and set VULKAN_SDK."
     exit 1
 fi
@@ -125,10 +116,18 @@ get_ggml_version "$LLAMA_CPP_DIR"
 BUILD_DIR="${HOME}/.cache/llamafile-vulkan-build"
 setup_build_dir "$BUILD_DIR" "$CLEAN"
 
-# Subdirectories
-SHADERS_BUILD_DIR="$BUILD_DIR/shaders"
-SPVDIR="$BUILD_DIR/spv"
-mkdir -p "$SHADERS_BUILD_DIR" "$SPVDIR"
+SHADERC_DIR="$BUILD_DIR/vk-shaderc"
+SHADERC_CMAKE_DIR="$GGML_VULKAN_DIR/cmake/shaderc"
+SHADERC_LIB="$SHADERC_DIR/lib/Release/libshaderc_combined.a"
+
+if [ -n "$SHADERC_SOURCE_DIR" ]; then
+    SHADERC_ORIGIN="$SHADERC_SOURCE_DIR"
+else
+    SHADERC_ORIGIN=$(sed -n 's|.*google/shaderc/tar.gz/\([0-9a-f]*\)".*|google/shaderc@\1|p' \
+        "$SHADERC_CMAKE_DIR/sources.json" 2>/dev/null)
+fi
+VK_HEADER_FILE="${VULKAN_INCLUDE#-I}/vulkan/vulkan_core.h"
+VK_HEADER_VERSION=$(grep -m1 'define VK_HEADER_VERSION ' "$VK_HEADER_FILE" 2>/dev/null | awk '{print $3}' || true)
 
 echo "Building ggml-vulkan.so (parallel)..."
 echo "  Version: $GGML_VERSION (commit: $GGML_COMMIT)"
@@ -137,205 +136,122 @@ echo "  Output:  $OUTPUT"
 echo "  Build:   $BUILD_DIR"
 echo "  Jobs:    $JOBS"
 echo "  CXX:     $CXX"
-echo "  glslc:   $GLSLC"
-# Record the shader toolchain. A distro glslc can be years behind the SDK's and
-# silently lacks shader extensions (see the feature probe below), and the
-# Vulkan headers decide which extension code paths ggml-vulkan.cpp compiles,
-# so a build log must show which ones were used.
-GLSLC_VERSION=$("$GLSLC" --version 2>/dev/null | sed -n '1p;3p' | tr '\n' ' ' | sed 's/ *$//' || true)
-VK_HEADER_FILE=$(echo '#include <vulkan/vulkan_core.h>' | $CXX -E -x c++ $SPIRV_INCLUDE - 2>/dev/null \
-    | grep -m1 -o '"[^"]*vulkan_core\.h"' | tr -d '"' || true)
-VK_HEADER_VERSION=$(grep -m1 'define VK_HEADER_VERSION ' "${VK_HEADER_FILE:-/dev/null}" 2>/dev/null | awk '{print $3}' || true)
-echo "           ${GLSLC_VERSION:-version unknown}"
-echo "  Vulkan headers: VK_HEADER_VERSION ${VK_HEADER_VERSION:-unknown} (${VK_HEADER_FILE:-not found})"
+echo "  Shaderc: ${SHADERC_ORIGIN:-unknown}"
+echo "  Vulkan headers: VK_HEADER_VERSION ${VK_HEADER_VERSION:-unknown} ($VK_HEADER_FILE)"
 echo ""
 
 START_TIME=$(date +%s)
 
 #
-# Probe glslc shader extension support (mirrors upstream CMake's
-# test_shader_extension_support). These defines gate which shader variants
-# vulkan-shaders-gen emits and which pipelines ggml-vulkan.cpp creates, so
-# they must reflect the actual glslc on this machine. Omitting them
-# silently drops coopmat/coopmat2/decode-vector/integer-dot/bf16 support
-# from the DLL. Keep this list in sync with upstream's
-# test_shader_extension_support() calls in ggml-vulkan/CMakeLists.txt.
+# Phase 1: Build Shaderc
 #
-GLSLC_DEFINES=""
-SHADER_FEATURES_OK=""
-SHADER_FEATURES_MISSING=""
-FEATURE_TESTS_DIR="$SHADERS_DIR/feature-tests"
-probe_glslc_extension() {
-    # $1 = feature test shader, $2 = define
-    if "$GLSLC" -o /dev/null -fshader-stage=compute --target-env=vulkan1.3 \
-            "$FEATURE_TESTS_DIR/$1" >/dev/null 2>&1; then
-        GLSLC_DEFINES="$GLSLC_DEFINES -D$2"
-        SHADER_FEATURES_OK="$SHADER_FEATURES_OK ${1%.comp}"
-        echo "  $1: supported"
-    else
-        SHADER_FEATURES_MISSING="$SHADER_FEATURES_MISSING ${1%.comp}"
-        echo "  $1: not supported by glslc"
-    fi
-}
-echo "Probing glslc shader extension support..."
-probe_glslc_extension coopmat.comp                GGML_VULKAN_COOPMAT_GLSLC_SUPPORT
-probe_glslc_extension coopmat2.comp               GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT
-probe_glslc_extension coopmat2_decode_vector.comp GGML_VULKAN_COOPMAT2_DECODE_VECTOR_GLSLC_SUPPORT
-probe_glslc_extension coopmat_maintenance1.comp   GGML_VULKAN_COOPMAT_MAINTENANCE1_GLSLC_SUPPORT
-probe_glslc_extension integer_dot.comp            GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT
-probe_glslc_extension bfloat16.comp               GGML_VULKAN_BFLOAT16_GLSLC_SUPPORT
-probe_glslc_extension float_e2m1.comp             GGML_VULKAN_FLOAT_E2M1_GLSLC_SUPPORT
-probe_glslc_extension float_e4m3.comp             GGML_VULKAN_FLOAT_E4M3_GLSLC_SUPPORT
-echo ""
+# Driven by llama.cpp's own cmake/shaderc project, so the module gets the
+# Shaderc, glslang and SPIRV-Tools revisions upstream builds and tests with.
+#
+echo "Phase 1: Building Shaderc..."
 
-# The defines bake into vulkan-shaders-gen, the generated header, and every
-# cached artifact derived from them; invalidate the cache when they change.
-FEATURES_STAMP="$BUILD_DIR/glslc-features.txt"
-if [ ! -f "$FEATURES_STAMP" ] || [ "$(cat "$FEATURES_STAMP" 2>/dev/null)" != "$GLSLC_DEFINES" ]; then
-    echo "glslc feature set changed; clearing cached shader artifacts"
-    rm -f "$BUILD_DIR/vulkan-shaders-gen" "$BUILD_DIR/ggml-vulkan-shaders.hpp"
-    rm -f "$BUILD_DIR"/ggml-vulkan*.o
-    rm -rf "$SHADERS_BUILD_DIR" "$SPVDIR"
-    mkdir -p "$SHADERS_BUILD_DIR" "$SPVDIR"
-    rm -f "$BUILD_DIR"/shader-*.o
-    printf '%s' "$GLSLC_DEFINES" > "$FEATURES_STAMP"
+SHADERC_CMAKE_ARGS=(
+    -S "$SHADERC_CMAKE_DIR"
+    -B "$SHADERC_DIR"
+    -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_CXX_COMPILER="$CXX"
+    -DGGML_VK_SHADERC_ARCHIVE_PREFIX=lib
+)
+if [ -n "$CC" ]; then
+    SHADERC_CMAKE_ARGS+=(-DCMAKE_C_COMPILER="$CC")
 fi
+if [ -n "$SHADERC_SOURCE_DIR" ]; then
+    SHADERC_CMAKE_ARGS+=(-DGGML_VULKAN_SHADERC_SOURCE_DIR="$SHADERC_SOURCE_DIR")
+fi
+"$CMAKE" "${SHADERC_CMAKE_ARGS[@]}" > "$BUILD_DIR/shaderc-configure.log" 2>&1 || {
+    tail -n 40 "$BUILD_DIR/shaderc-configure.log"
+    echo "Error: configuring Shaderc failed (full log: $BUILD_DIR/shaderc-configure.log)"
+    exit 1
+}
+"$CMAKE" --build "$SHADERC_DIR" --config Release -j "$JOBS" > "$BUILD_DIR/shaderc-build.log" 2>&1 || {
+    tail -n 40 "$BUILD_DIR/shaderc-build.log"
+    echo "Error: building Shaderc failed (full log: $BUILD_DIR/shaderc-build.log)"
+    exit 1
+}
+if [ ! -f "$SHADERC_LIB" ]; then
+    echo "Error: $SHADERC_LIB was not built (see $BUILD_DIR/shaderc-build.log)"
+    exit 1
+fi
+echo "  $(ls -lh "$SHADERC_LIB" | awk '{print $5}') $SHADERC_LIB"
+
+SHADERC_TIME=$(date +%s)
+echo "Shaderc build took $((SHADERC_TIME - START_TIME)) seconds"
 
 #
-# Phase 1: Build vulkan-shaders-gen tool
+# Phase 2: Build vulkan-shaders-gen and generate the shader variant recipes
 #
-echo "Phase 1: Building vulkan-shaders-gen..."
+# The generator writes one recipe per shader variant (source file, SPIR-V
+# version, macro definitions); ggml_vk_compile_shader() compiles a recipe on
+# first use.
+#
+echo ""
+echo "Phase 2: Generating shader variants..."
 
 SHADERS_GEN_SRC="$SHADERS_DIR/vulkan-shaders-gen.cpp"
 SHADERS_GEN_BIN="$BUILD_DIR/vulkan-shaders-gen"
+SHADERS_HPP="$BUILD_DIR/ggml-vulkan-shaders.hpp"
+SHADER_VARIANTS_CPP="$BUILD_DIR/ggml-vulkan-shader-variants.cpp"
 
 if [ ! -f "$SHADERS_GEN_BIN" ] || [ "$SHADERS_GEN_SRC" -nt "$SHADERS_GEN_BIN" ]; then
     echo "  Compiling vulkan-shaders-gen.cpp..."
-    $CXX -std=c++17 -O2 $GLSLC_DEFINES -o "$SHADERS_GEN_BIN" "$SHADERS_GEN_SRC" -lpthread
+    $CXX -std=c++17 -O2 -o "$SHADERS_GEN_BIN" "$SHADERS_GEN_SRC" -lpthread
 else
     echo "  vulkan-shaders-gen is up to date"
 fi
 
-#
-# Phase 2: Generate shader header (contains declarations)
-#
-echo ""
-echo "Phase 2: Generating shader header..."
-
-SHADERS_HPP="$BUILD_DIR/ggml-vulkan-shaders.hpp"
-if [ ! -f "$SHADERS_HPP" ]; then
-    echo "  Generating ggml-vulkan-shaders.hpp..."
-    "$SHADERS_GEN_BIN" \
-        --output-dir "$SPVDIR" \
-        --target-hpp "$SHADERS_HPP"
+if [ ! -f "$SHADERS_HPP" ] || [ ! -f "$SHADER_VARIANTS_CPP" ] || [ "$SHADERS_GEN_BIN" -nt "$SHADERS_HPP" ]; then
+    echo "  Generating ggml-vulkan-shaders.hpp and ggml-vulkan-shader-variants.cpp..."
+    "$SHADERS_GEN_BIN" "$SHADERS_HPP" "$SHADER_VARIANTS_CPP"
 else
-    echo "  Shader header already exists"
+    echo "  Shader variants are up to date"
 fi
 
 #
-# Phase 3: Compile shaders and generate C++ source files
+# Phase 3: Embed the shader sources
 #
 echo ""
-echo "Phase 3: Compiling shaders..."
+echo "Phase 3: Embedding shader sources..."
 
-# Collect shader files
-SHADER_FILES=$(find "$SHADERS_DIR" -maxdepth 1 -name "*.comp" -type f | sort)
-NUM_SHADERS=$(echo "$SHADER_FILES" | wc -l)
-echo "  Found $NUM_SHADERS shader files"
-
-count=0
-for shader in $SHADER_FILES; do
-    count=$((count + 1))
-    shader_name=$(basename "$shader")
-    shader_cpp="$SHADERS_BUILD_DIR/${shader_name}.cpp"
-
-    # Skip if cpp file is newer than shader
-    if [ -f "$shader_cpp" ] && [ "$shader_cpp" -nt "$shader" ]; then
-        echo "  [$count/$NUM_SHADERS] Skipping: $shader_name (up to date)"
-        continue
-    fi
-
-    echo "  [$count/$NUM_SHADERS] Compiling: $shader_name"
-    "$SHADERS_GEN_BIN" \
-        --glslc "$GLSLC" \
-        --source "$shader" \
-        --output-dir "$SPVDIR" \
-        --target-hpp "$SHADERS_HPP" \
-        --target-cpp "$shader_cpp" &
-
-    # Limit parallel jobs
-    running=$(jobs -r | wc -l)
-    while [ "$running" -ge "$JOBS" ]; do
-        sleep 0.1
-        running=$(jobs -r | wc -l)
-    done
-done
-
-echo ""
-echo "Waiting for shader compilation to finish..."
-wait
-
-SHADER_TIME=$(date +%s)
-echo "Shader compilation took $((SHADER_TIME - START_TIME)) seconds"
+SHADER_SOURCES_CPP="$BUILD_DIR/ggml-vulkan-shader-sources.cpp"
+NUM_SHADERS=$(find "$SHADERS_DIR" -maxdepth 1 \( -name "*.comp" -o -name "*.glsl" \) -type f | wc -l | tr -d ' ')
+"$CMAKE" -DINPUT_DIR="$SHADERS_DIR" -DOUTPUT="$SHADER_SOURCES_CPP.tmp" \
+    -P "$GGML_VULKAN_DIR/cmake/embed-shader-sources.cmake"
+if cmp -s "$SHADER_SOURCES_CPP.tmp" "$SHADER_SOURCES_CPP"; then
+    rm -f "$SHADER_SOURCES_CPP.tmp"
+    echo "  $NUM_SHADERS shader source files, unchanged"
+else
+    mv "$SHADER_SOURCES_CPP.tmp" "$SHADER_SOURCES_CPP"
+    echo "  $NUM_SHADERS shader source files embedded"
+fi
 
 #
-# Phase 4: Compile shader C++ files
+# Phase 4: Compile the backend sources
+#
+# Since b11100 the backend is split over several translation units
+# (ggml-vulkan.cpp plus ggml-vulkan-buffers.cpp, ggml-vulkan-shaderc.cpp, ...),
+# so take every .cpp at the top of ggml-vulkan/ rather than naming one, plus
+# the two generated files. The shader generator under vulkan-shaders/ is built
+# in phase 2 and excluded by -maxdepth 1.
 #
 echo ""
-echo "Phase 4: Compiling shader C++ files..."
-
-SHADER_CPP_FILES=$(find "$SHADERS_BUILD_DIR" -name "*.cpp" -type f)
-NUM_SHADER_CPPS=$(echo "$SHADER_CPP_FILES" | wc -l)
-echo "  Found $NUM_SHADER_CPPS shader C++ files"
+echo "Phase 4: Compiling backend sources..."
 
 CXX_FLAGS="-O2 -fPIC -std=c++17 \
     -I$LLAMA_CPP_DIR/ggml/include \
     -I$LLAMA_CPP_DIR/ggml/src \
+    -I$GGML_VULKAN_DIR \
     -I$BUILD_DIR \
+    -I$SHADERC_DIR/include \
+    $VULKAN_INCLUDE \
     -DNDEBUG \
     -DGGML_BUILD=1 \
     -DGGML_SHARED=1 \
-    -DGGML_MULTIPLATFORM \
-    $GLSLC_DEFINES"
-
-count=0
-for src in $SHADER_CPP_FILES; do
-    count=$((count + 1))
-    base=$(basename "$src" .cpp)
-    obj="$BUILD_DIR/shader-${base}.o"
-
-    # Skip if object file is newer than source
-    if [ -f "$obj" ] && [ "$obj" -nt "$src" ]; then
-        echo "  [$count/$NUM_SHADER_CPPS] Skipping: $base (up to date)"
-        continue
-    fi
-
-    echo "  [$count/$NUM_SHADER_CPPS] Compiling: $base"
-    $CXX -c $CXX_FLAGS -o "$obj" "$src" &
-
-    # Limit parallel jobs
-    running=$(jobs -r | wc -l)
-    while [ "$running" -ge "$JOBS" ]; do
-        sleep 0.1
-        running=$(jobs -r | wc -l)
-    done
-done
-
-echo ""
-echo "Waiting for shader C++ compilation to finish..."
-wait
-
-#
-# Phase 5: Compile the backend sources
-#
-# Since b11100 the backend is split over several translation units
-# (ggml-vulkan.cpp plus ggml-vulkan-buffers.cpp, ggml-vulkan-debug.cpp, ...),
-# so take every .cpp at the top of ggml-vulkan/ rather than naming one. The
-# shader generator under vulkan-shaders/ is built in phase 3 and excluded by
-# -maxdepth 1.
-#
-echo ""
-echo "Phase 5: Compiling backend sources..."
+    -DGGML_MULTIPLATFORM"
 
 VULKAN_SRCS=$(find "$GGML_VULKAN_DIR" -maxdepth 1 -name "*.cpp" -type f | sort)
 if [ -z "$VULKAN_SRCS" ]; then
@@ -343,38 +259,53 @@ if [ -z "$VULKAN_SRCS" ]; then
     exit 1
 fi
 
-for src in $VULKAN_SRCS; do
+VULKAN_OBJS=""
+COMPILE_PIDS=""
+for src in $VULKAN_SRCS "$SHADER_VARIANTS_CPP" "$SHADER_SOURCES_CPP"; do
     base=$(basename "$src" .cpp)
     obj="$BUILD_DIR/${base}.o"
+    VULKAN_OBJS="$VULKAN_OBJS $obj"
 
-    if [ -f "$obj" ] && [ "$obj" -nt "$src" ] && [ "$obj" -nt "$SHADERS_HPP" ]; then
+    if [ -f "$obj" ] && [ "$obj" -nt "$src" ] && [ "$obj" -nt "$SHADERS_HPP" ] && [ "$obj" -nt "$SHADERC_LIB" ]; then
         echo "  Skipping: $base (up to date)"
         continue
     fi
 
     echo "  Compiling: $base"
-    $CXX -c $CXX_FLAGS \
-        -I$GGML_VULKAN_DIR \
-        $SPIRV_INCLUDE \
-        -o "$obj" "$src"
+    $CXX -c $CXX_FLAGS -o "$obj" "$src" &
+    COMPILE_PIDS="$COMPILE_PIDS $!"
+
+    # Limit parallel jobs
+    running=$(jobs -r | wc -l)
+    while [ "$running" -ge "$JOBS" ]; do
+        sleep 0.1
+        running=$(jobs -r | wc -l)
+    done
+done
+
+for pid in $COMPILE_PIDS; do
+    if ! wait "$pid"; then
+        echo "Error: compiling the backend sources failed"
+        exit 1
+    fi
 done
 
 #
-# Phase 6: Compile core GGML sources
+# Phase 5: Compile core GGML sources
 #
 echo ""
-echo "Phase 6: Compiling core GGML sources..."
+echo "Phase 5: Compiling core GGML sources..."
 compile_ggml_core "$LLAMA_CPP_DIR" "$BUILD_DIR"
 
 #
-# Phase 7: Link
+# Phase 6: Link
 #
 echo ""
-echo "Phase 7: Linking..."
+echo "Phase 6: Linking..."
 
-OBJ_FILES=$(find "$BUILD_DIR" -name "*.o" -type f | tr '\n' ' ')
-NUM_OBJS=$(find "$BUILD_DIR" -name "*.o" -type f | wc -l)
-echo "  Linking $NUM_OBJS object files..."
+OBJ_FILES="$VULKAN_OBJS $(find "$BUILD_DIR" -maxdepth 1 -name "ggml-core-*.o" -type f | tr '\n' ' ')"
+NUM_OBJS=$(echo $OBJ_FILES | wc -w | tr -d ' ')
+echo "  Linking $NUM_OBJS object files with $(basename "$SHADERC_LIB")..."
 
 # Platform-specific link flags
 LINK_FLAGS="-shared -fPIC"
@@ -399,7 +330,7 @@ elif [ "$(uname -s)" = "Linux" ]; then
     LINK_FLAGS="$LINK_FLAGS -static-libstdc++ -static-libgcc"
 fi
 
-$CXX $LINK_FLAGS -o "$OUTPUT" $OBJ_FILES -lvulkan -lpthread
+$CXX $LINK_FLAGS -o "$OUTPUT" $OBJ_FILES "$SHADERC_LIB" -lvulkan -lpthread
 
 # Done
 END_TIME=$(date +%s)
@@ -410,12 +341,5 @@ echo "Successfully built: $OUTPUT"
 ls -lh "$OUTPUT"
 echo ""
 echo "Toolchain:"
-echo "  glslc:           $GLSLC"
-echo "                   ${GLSLC_VERSION:-version unknown}"
-echo "  Vulkan headers:  VK_HEADER_VERSION ${VK_HEADER_VERSION:-unknown} (${VK_HEADER_FILE:-not found})"
-echo "  Shader features: ${SHADER_FEATURES_OK# }"
-if [ -n "$SHADER_FEATURES_MISSING" ]; then
-    echo "  MISSING:         ${SHADER_FEATURES_MISSING# }"
-    echo "                   (not supported by this glslc; the corresponding GPU paths are"
-    echo "                   not in the module -- build with the LunarG Vulkan SDK, VULKAN_SDK=...)"
-fi
+echo "  Shaderc:         ${SHADERC_ORIGIN:-unknown}"
+echo "  Vulkan headers:  VK_HEADER_VERSION ${VK_HEADER_VERSION:-unknown} ($VK_HEADER_FILE)"

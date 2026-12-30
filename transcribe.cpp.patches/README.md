@@ -12,7 +12,7 @@ llama.cpp or the llamafile binary.
 | tree | ggml |
 |---|---|
 | transcribe.cpp v0.6.0 (`ggml/UPSTREAM`: ggml-org/ggml `2ca3266` plus transcribe.cpp's own `patches/ggml/`) | 1.1.0 |
-| llama.cpp v1.1.1 | 1.2.0 |
+| llama.cpp v1.2.0 | 1.3.0 |
 
 transcribefile builds its graphs with transcribe.cpp's own ggml but
 runs them on Metal through a dylib built from **llama.cpp's** ggml
@@ -25,8 +25,8 @@ values travel in `op_params`). The host side (transcribe.cpp's scheduler
 and allocator) must also expect what the dylib's backend does, such as
 which ops it may over-allocate (`ggml_op_alloc_size_may_expand()`).
 
-Between ggml 1.1.0 and 1.2.0 all of that is identical, with one
-exception that comes from transcribe.cpp rather than from ggml:
+Between ggml 1.1.0 and 1.3.0 all of that is identical, with two
+exceptions. The first comes from transcribe.cpp rather than from ggml:
 
 - **`ggml_backend_dev_props::device_uuid`.** transcribe.cpp's ggml patch
   `0006-dev-props-device-uuid.patch` adds this member in front of
@@ -38,14 +38,19 @@ exception that comes from transcribe.cpp rather than from ggml:
   `ggml_backend_dev_get_props()` zeroes the struct before calling the
   backend, so a GPU device reports no UUID (`--list-devices` prints
   `(none)`); the CPU device is unaffected.
+- **`enum ggml_type`.** ggml 1.3.0 adds `GGML_TYPE_PTQ1_0 = 143` and
+  moves `GGML_TYPE_COUNT` from 44 to 144. No existing type is renumbered,
+  and transcribe.cpp never creates a tensor of the new type, so every
+  type that crosses the boundary has the same value on both sides.
 
-What ggml 1.2.0 adds on top is opt-in for the code that builds the
-graph, and transcribe.cpp's ggml never builds it: scale tensors on
+What ggml 1.2.0 and 1.3.0 add on top is opt-in for the code that builds
+the graph, and transcribe.cpp's ggml never builds it: scale tensors on
 `MUL_MAT`/`MUL_MAT_ID` (`ggml_mul_mat_ext`, extra `src` slots that stay
 `NULL`), dense flash-attention bias (`ggml_flash_attn_ext_set_bias` with
 no indices; the indexed form uses the same `src[6]`/`src[7]` slots in
-both versions), and internal ops (`GGML_OP_CUSTOM` with a `NULL`
-function).
+both versions), internal ops (`GGML_OP_CUSTOM` with a `NULL`
+function), and from 1.3.0 BF16 activations (`ggml_set_compute_type()`,
+`ggml_set_type()`; without them every result stays F32).
 
 transcribe.cpp also calls ggml-metal's own API, in
 `src/transcribe-load-common.cpp`, under `TRANSCRIBE_HAS_METAL` (defined
@@ -92,18 +97,21 @@ diff <(sed -n "$m" transcribe.cpp/ggml/src/ggml-backend.cpp) \
 A `!!!` line means a pattern no longer matches and the check proved
 nothing. The expected differences today are:
 
+- `enum ggml_type`: `GGML_TYPE_PTQ1_0` and the `GGML_TYPE_COUNT` that
+  follows it (llama.cpp only, see above).
 - `struct ggml_backend_dev_props`: the trailing `device_uuid` member
   (transcribe.cpp only, see above).
 - `ggml-backend-impl.h`: the inline `ggml_backend_format_device_uuid()`
   helper (transcribe.cpp only).
 - `ggml-impl.h`: the inline helpers of the 1.2.0 features listed above
   (`ggml_get_src_scale`, `ggml_flash_attn_ext_has_bias`,
-  `ggml_flash_attn_ext_bias_is_indexed`, `ggml_internal_op_id`;
-  llama.cpp only). No struct in that file differs.
+  `ggml_flash_attn_ext_bias_is_indexed`, `ggml_internal_op_id`) and the
+  declaration of `ggml_gallocr_buf_pool_shared()` (1.3.0); llama.cpp
+  only. No struct in that file differs.
 
 Then skim a full `diff` of the two `ggml/include/ggml.h` and
-`ggml/src/ggml.c`: today they show only the API of those 1.2.0 features,
-doc comments and transcribe.cpp's registration filter. A changed
+`ggml/src/ggml.c`: today they show only the API of those 1.2.0 and 1.3.0
+features, doc comments and transcribe.cpp's registration filter. A changed
 op-params layout (the `ggml_set_op_params*()` calls in `ggml/src/ggml.c`)
 or a changed meaning of a `src` slot of an op transcribe.cpp uses has no
 mechanical check; comparing Metal and CPU transcripts is the backstop.
@@ -166,11 +174,14 @@ GPU backends are native shared libraries, while the host is built with
 cosmocc, so every function pointer in the backend interface structs and
 every implementation stored in one carries `GGML_CALL`
 (`__ms_abi__` on x86-64 when `GGML_MULTIPLATFORM` is set, a no-op on
-aarch64). As of transcribe.cpp v0.6.0, the patched `ggml-backend.cpp`
-and `ggml-cpu.h` are byte-identical to llama.cpp v1.1.1's patched
-copies, and `ggml-backend-impl.h` differs only by transcribe.cpp's
-inline UUID helper, so the llama.cpp patch for the same file is the
-reference when one of these stops applying. `ggml-cpu/repack.cpp` gets
+aarch64). As of transcribe.cpp v0.6.0, the patched `ggml-cpu.h` is
+byte-identical to llama.cpp v1.2.0's patched copy and
+`ggml-backend-impl.h` differs only by transcribe.cpp's inline UUID
+helper, so the llama.cpp patch for the same file is the reference when
+one of these stops applying. `ggml-backend.cpp` was byte-identical to
+llama.cpp's through v1.1.1; ggml 1.3.0 (llama.cpp v1.2.0) changed that
+file upstream, so its llama.cpp patch now shows where the `GGML_CALL`
+annotations go without applying as is. `ggml-cpu/repack.cpp` gets
 the same `GGML_CALL` hunks but not llama.cpp's `GGML_CPU_GENERIC` guard
 on the ARM Q4_0/Q8_0 repack: transcribe.cpp loads its weights into the
 default CPU buffer type and never requests the repack one.

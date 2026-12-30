@@ -21,7 +21,7 @@ diff --git a/common/download.cpp b/common/download.cpp
  //
  // downloader
  //
-@@ -896,14 +902,63 @@ common_download_hf_plan common_download_get_hf_plan(const common_params_model &
+@@ -900,14 +906,63 @@ common_download_hf_plan common_download_get_hf_plan(const common_params_model &
      return plan;
  }
  

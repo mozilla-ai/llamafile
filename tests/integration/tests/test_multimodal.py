@@ -234,7 +234,10 @@ class TestMultimodalServer:
 
             assert proc.poll() is None, "Server exited"
             for response in responses:
-                assert len(response["choices"][0]["message"]["content"].strip()) > 0
+                message = response["choices"][0]["message"]
+                # a model that reasons first can spend the whole reply on it
+                text = (message.get("content") or "") + (message.get("reasoning_content") or "")
+                assert len(text.strip()) > 0
             prompt_tokens = {response["usage"]["prompt_tokens"] for response in responses}
             assert len(prompt_tokens) == 1, f"Different prompt sizes for the same request: {prompt_tokens}"
 

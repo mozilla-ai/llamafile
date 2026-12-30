@@ -1,7 +1,7 @@
 diff --git a/tools/server/server.cpp b/tools/server/server.cpp
 --- a/llama.cpp/tools/server/server.cpp
 +++ b/llama.cpp/tools/server/server.cpp
-@@ -17,6 +17,7 @@
+@@ -18,6 +18,7 @@
  #include <atomic>
  #include <clocale>
  #include <exception>
@@ -9,7 +9,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
  #include <mutex>
  #include <signal.h>
  #include <thread> // for std::thread::hardware_concurrency
-@@ -26,6 +27,13 @@
+@@ -27,6 +28,13 @@
  #include <windows.h>
  #endif
  
@@ -23,7 +23,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
  static std::function<void(int)> shutdown_handler;
  static std::atomic_flag is_terminating = ATOMIC_FLAG_INIT;
  
-@@ -44,6 +52,12 @@ static inline void signal_handler(int signal) {
+@@ -56,6 +64,12 @@ static void signal_handler(int signal) {
  struct server_run_opts {
      bool install_signal_handlers = true; // off when embedded in llama-cli, which handles them itself
      bool resolve_model           = true; // download / resolve -hf and docker models; off when the caller did it already
@@ -36,7 +36,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
  };
  
  // satisfies -Wmissing-declarations (used by llama command)
-@@ -51,6 +65,31 @@ int llama_server(int argc, char ** argv);
+@@ -63,6 +77,31 @@ int llama_server(int argc, char ** argv);
  
  // to be used via CLI (argc / argv are used by router mode only)
  int llama_server(common_params & params, int argc, char ** argv);
@@ -68,7 +68,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
  void llama_server_terminate();
  void llama_server_terminate() {
      if (shutdown_handler) {
-@@ -633,6 +672,9 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
+@@ -740,6 +779,9 @@ static int server_run_router(common_params & params, int argc, char ** argv, con
      // when the HTTP server stops, clean up and exit
      clean_up();
  
@@ -78,8 +78,8 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
      return 0;
  }
  
-@@ -698,12 +740,14 @@ static int server_run_instance(common_params & params, server_role & role, commo
-         llama_backend_free();
+@@ -813,12 +855,14 @@ static int server_run_instance(common_params & params, server_role & role, commo
+         ctx_server.terminate();
      };
  
 +#ifndef COSMOCC
@@ -91,9 +91,9 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
      }
 +#endif
  
-     // -hf / docker: download if needed and resolve the local path. a child resolves what the router downloaded
+     // -hf / docker: download if needed and resolve the local path; a router child relays the transfer to the router, a single-model server to its own SSE clients
      if (opts.resolve_model) {
-@@ -734,6 +778,119 @@ static int server_run_instance(common_params & params, server_role & role, commo
+@@ -862,6 +906,119 @@ static int server_run_instance(common_params & params, server_role & role, commo
          }
      }
  
@@ -213,9 +213,9 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
      // setup communication child --> router, or to the SSE clients
      ctx_server.set_state_callback([&](server_state state, json payload) {
          if (managed) {
-@@ -784,6 +941,13 @@ static int server_run_instance(common_params & params, server_role & role, commo
-         ctx_server.terminate();
-     };
+@@ -905,6 +1062,13 @@ static int server_run_instance(common_params & params, server_role & role, commo
+         notify_status(SERVER_MODEL_STATUS_LOADED, data);
+     }
  
 +    // Provide shutdown function to caller (for combined mode)
 +    if (opts.on_shutdown_available) {
@@ -224,10 +224,10 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
 +        });
 +    }
 +
+     server_signal_handlers sig_handlers;
      if (opts.install_signal_handlers) {
-         server_install_signal_handlers();
-     }
-@@ -796,6 +960,11 @@ static int server_run_instance(common_params & params, server_role & role, commo
+         sig_handlers.install();
+@@ -918,6 +1082,11 @@ static int server_run_instance(common_params & params, server_role & role, commo
          return 1;
      }
  
@@ -239,7 +239,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
      // optionally, notify router server that this instance is ready
      std::thread monitor_thread;
      if (managed) {
-@@ -821,6 +990,9 @@ static int server_run_instance(common_params & params, server_role & role, commo
+@@ -943,6 +1112,9 @@ static int server_run_instance(common_params & params, server_role & role, commo
          common_memory_breakdown_print(ll_ctx);
      }
  
@@ -249,7 +249,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
      return 0;
  }
  
-@@ -866,6 +1038,14 @@ static int server_run(common_params & params, int argc, char ** argv, server_rol
+@@ -988,6 +1160,14 @@ static int server_run(common_params & params, int argc, char ** argv, server_rol
  }
  
  int llama_server(int argc, char ** argv) {
@@ -264,7 +264,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
      server_role role;
  
      std::setlocale(LC_NUMERIC, "C");
-@@ -878,6 +1058,10 @@ int llama_server(int argc, char ** argv) {
+@@ -1000,6 +1180,10 @@ int llama_server(int argc, char ** argv) {
      // own arguments required by this example
      common_params params;
  
@@ -275,7 +275,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
      common_init();
  
      // start the stream session manager GC right after common init, before any HTTP route can
-@@ -893,7 +1077,12 @@ int llama_server(int argc, char ** argv) {
+@@ -1015,7 +1199,12 @@ int llama_server(int argc, char ** argv) {
      llama_backend_init();
      llama_numa_init(params.numa);
  
@@ -289,7 +289,7 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
      common_log_flush(common_log_main());
      return result;
  }
-@@ -907,3 +1096,87 @@ int llama_server(common_params & params, int argc, char ** argv) {
+@@ -1029,3 +1218,76 @@ int llama_server(common_params & params, int argc, char ** argv) {
      server_role role;
      return server_run(params, argc, argv, role, opts);
  }
@@ -317,17 +317,6 @@ diff --git a/tools/server/server.cpp b/tools/server/server.cpp
 +    const auto handler = ex_wrapper(routes.post_systemone);
 +    server_http_res_ptr res;
 +    std::thread client([&]() {
-+        // start_loop() sets its running flag when it starts, without the queue
-+        // lock, so a terminate() that comes first (a request rejected before
-+        // any task is queued) would be lost, and race with it. Only the running
-+        // loop answers a metrics task: once it has, terminate() is safe.
-+        {
-+            auto rd = ctx_server.get_response_reader();
-+            server_task task(SERVER_TASK_TYPE_METRICS);
-+            task.id = rd.get_new_id();
-+            rd.post_task(std::move(task), true);
-+            rd.next([]() { return false; });
-+        }
 +        const std::function<bool()> should_stop = []() { return false; };
 +        const server_http_req req{{}, {}, "/v1/systemone", "", request, {}, should_stop};
 +        res = handler(req);

@@ -103,8 +103,8 @@ diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
      std::string fname;
  #endif
  
-@@ -653,6 +693,10 @@ size_t llama_file::read_alignment() const { return pimpl->read_alignment(); }
- bool llama_file::has_direct_io() const { return pimpl->has_direct_io(); }
+@@ -655,6 +695,10 @@ bool llama_file::has_direct_io() const { return pimpl->has_direct_io(); }
+ const char * llama_file::path() const { return pimpl->fname.c_str(); }
  
  int llama_file::file_id() const {
 +#ifdef COSMOCC
@@ -114,7 +114,7 @@ diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
  #ifdef _WIN32
      return _fileno(pimpl->fp);
  #else
-@@ -660,9 +704,10 @@ int llama_file::file_id() const {
+@@ -662,9 +706,10 @@ int llama_file::file_id() const {
          return pimpl->fd;
      }
  #if defined(fileno)
@@ -127,7 +127,7 @@ diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
  #endif
  #endif
  }
-@@ -676,6 +721,31 @@ uint32_t llama_file::read_u32() { return pimpl->read_u32(); }
+@@ -678,6 +723,31 @@ uint32_t llama_file::read_u32() { return pimpl->read_u32(); }
  void llama_file::write_raw(const void * ptr, size_t len) const { pimpl->write_raw(ptr, len); }
  void llama_file::write_u32(uint32_t val) const { pimpl->write_u32(val); }
  
@@ -159,7 +159,7 @@ diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
  // llama_mmap
  
  #if defined(_POSIX_MAPPED_FILES) || defined(_WIN32)
-@@ -704,9 +774,26 @@ static llama_mmap::ranges ranges_complement(llama_mmap::ranges ranges, size_t li
+@@ -706,9 +776,26 @@ static llama_mmap::ranges ranges_complement(llama_mmap::ranges ranges, size_t li
  struct llama_mmap::impl {
  #ifdef _POSIX_MAPPED_FILES
      std::vector<std::pair<size_t, size_t>> mapped_fragments;
@@ -186,7 +186,7 @@ diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
          int fd = file->file_id();
          int flags = MAP_SHARED;
          if (numa) { prefetch = 0; }
-@@ -767,6 +854,18 @@ struct llama_mmap::impl {
+@@ -769,6 +856,18 @@ struct llama_mmap::impl {
      }
  
      void unmap_fragment(size_t first, size_t last) {
@@ -205,7 +205,7 @@ diff --git a/src/llama-mmap.cpp b/src/llama-mmap.cpp
          int page_size = sysconf(_SC_PAGESIZE);
          align_range(&first, &last, page_size);
          size_t len = last - first;
-@@ -803,6 +902,14 @@ struct llama_mmap::impl {
+@@ -805,6 +904,14 @@ struct llama_mmap::impl {
      }
  
      ~impl() {

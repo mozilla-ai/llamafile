@@ -201,6 +201,7 @@ __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_aux.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_common.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_f16.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_f32.metal");
+__static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_f8_e4m3.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_q4_0.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_q4_1.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_q5_0.metal");
@@ -210,6 +211,7 @@ __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_tensor.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_common.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_f16.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_f32.metal");
+__static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_f8_e4m3.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_q4_0.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_q4_1.metal");
 __static_yoink("llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_q5_0.metal");
@@ -294,6 +296,7 @@ static const struct MetalSource {
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_common.metal", "kernels/fa_common.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_f16.metal", "kernels/fa_f16.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_f32.metal", "kernels/fa_f32.metal"},
+    {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_f8_e4m3.metal", "kernels/fa_f8_e4m3.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_q4_0.metal", "kernels/fa_q4_0.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_q4_1.metal", "kernels/fa_q4_1.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_q5_0.metal", "kernels/fa_q5_0.metal"},
@@ -303,6 +306,7 @@ static const struct MetalSource {
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_common.metal", "kernels/fa_vec_common.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_f16.metal", "kernels/fa_vec_f16.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_f32.metal", "kernels/fa_vec_f32.metal"},
+    {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_f8_e4m3.metal", "kernels/fa_vec_f8_e4m3.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_q4_0.metal", "kernels/fa_vec_q4_0.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_q4_1.metal", "kernels/fa_vec_q4_1.metal"},
     {"/zip/llama.cpp/ggml/src/ggml-metal/kernels/fa_vec_q5_0.metal", "kernels/fa_vec_q5_0.metal"},

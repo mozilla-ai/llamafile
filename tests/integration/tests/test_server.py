@@ -1,7 +1,9 @@
 """Server mode integration tests."""
 
 import os
+import signal
 import socket
+import subprocess
 import sys
 import time
 
@@ -75,6 +77,45 @@ class TestServerBasic:
         finally:
             proc.terminate()
             proc.wait()
+
+
+@pytest.mark.server
+@pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX signals")
+class TestServerShutdown:
+    """The server stops when it is asked to."""
+
+    @pytest.mark.parametrize(
+        "sig", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"]
+    )
+    def test_server_exits_on_signal(self, llamafile, server_port, timeouts, sig):
+        """One signal, sent after the server has answered a request, ends it."""
+        proc = llamafile.start_server(port=server_port)
+
+        try:
+            ready = LlamafileRunner.wait_for_server(
+                server_port, timeout=timeouts.server_ready, proc=proc
+            )
+            assert ready, "Server did not become ready"
+
+            LlamafileRunner.chat_completion(
+                port=server_port,
+                messages=[{"role": "user", "content": GREETING_PROMPT}],
+                timeout=timeouts.http_request,
+            )
+
+            proc.send_signal(sig)
+            try:
+                returncode = proc.wait(timeout=timeouts.server_ready)
+            except subprocess.TimeoutExpired:
+                pytest.fail(
+                    f"Server still running {timeouts.server_ready:.0f}s after {sig.name}"
+                )
+            assert returncode == 0, f"Server exited with {returncode} after {sig.name}"
+
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
 
 
 @pytest.mark.server
