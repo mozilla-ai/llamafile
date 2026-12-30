@@ -1,18 +1,19 @@
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
 --- a/llama.cpp/src/llama-moe-cache.cpp
 +++ b/llama.cpp/src/llama-moe-cache.cpp
-@@ -9,6 +9,10 @@
+@@ -9,6 +9,11 @@
  
  #include "ggml-cpp.h"
  
 +#if defined(__COSMOPOLITAN__)
 +#include <cosmo.h>
++#include <unistd.h>
 +#endif
 +
  #include <algorithm>
  #include <array>
  #include <cerrno>
-@@ -816,7 +820,7 @@ struct moe_cache_pins {
+@@ -816,7 +821,7 @@ struct moe_cache_pins {
      struct entry {
          size_t size;
          size_t refs;
@@ -21,7 +22,7 @@ diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
      };
  
      struct table_t {
-@@ -869,8 +873,9 @@ struct moe_cache_pins {
+@@ -869,8 +874,9 @@ struct moe_cache_pins {
              return 0;
          }
  
@@ -33,7 +34,7 @@ diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
          if (pin_fn == nullptr || unpin_fn == nullptr) {
              return 0;
          }
-@@ -919,13 +924,19 @@ struct moe_cache_pins {
+@@ -919,13 +925,26 @@ struct moe_cache_pins {
          ggml_backend_dev_memory(ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU), &ram_free, &ram_total);
          const size_t margin = 4ull*1024*1024*1024;
          size_t budget       = ram_total/2 > margin ? ram_total/2 - margin : 0;
@@ -46,8 +47,15 @@ diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
              }
          }
 +#if defined(__COSMOPOLITAN__)
-+        // one binary for every OS: the Windows rule is chosen at run time
-+        if (!IsWindows()) {
++        // one binary for every OS: the Windows rules are chosen at run time
++        if (IsWindows()) {
++            // the CPU device reports the available memory only when built for _WIN32
++            const long n_avail   = sysconf(_SC_AVPHYS_PAGES);
++            const long page_size = sysconf(_SC_PAGESIZE);
++            if (n_avail > 0 && page_size > 0) {
++                ram_free = (size_t) n_avail * (size_t) page_size;
++            }
++        } else {
 +            n_dev = 0;
 +        }
 +#endif

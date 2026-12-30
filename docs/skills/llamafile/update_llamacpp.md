@@ -436,11 +436,15 @@ to surface during your testing:
 - **`GGML_CALL` annotations** on any new/renamed backend callback (the
   meta-backend / vulkan callback breakage). Check the callers too: list the
   host code that calls `ggml_backend_reg_get_proc_address` in the old and the
-  new tree, and give every new cast of its result the attribute (v1.2.0: the
-  MoE cache's `ggml_backend_register_host_buffer` pointers, annotated in the
-  module since long before but never called by the host until then). The
-  result is a `void *`, so a missing attribute compiles and passes arguments
-  in the wrong registers.
+  new tree, and make every new cast of its result match the function it
+  reaches. A function that lives in a GPU module needs the attribute on the
+  cast and on the module's definition (v1.2.0: the MoE cache's
+  `ggml_backend_register_host_buffer` pointers, annotated in the module since
+  long before but never called by the host until then). A function the host's
+  own CPU backend returns (`ggml_threadpool_new`, `ggml_backend_cpu_numa_init`,
+  `ggml_backend_cpu_set_threadpool`) is plain on both sides and stays plain.
+  The result is a `void *`, so a mismatch compiles and passes arguments in the
+  wrong registers.
 - **Untimed `cv.wait()`** added upstream on server threads → needs the
   `wait_for(30s)` loop + widened sigmask treatment (the futex/EINTR family,
   hit in both #941 and #983). Only reproduces after a long run — your bug, not
