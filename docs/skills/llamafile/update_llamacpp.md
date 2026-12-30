@@ -255,7 +255,11 @@ hardware/platforms and report them in the PR:
       With a gzip build (`llama_ui_use_gzip()`), send `Accept-Encoding: gzip` or
       assets return **415**, and expect `Content-Encoding: gzip` on the response.
 - [ ] Server shutdown — **host-checkable**: once `/health` answers 200, `SIGINT`
-      and `SIGTERM` each end `llamafile --server` with exit code 0. Start the
+      and `SIGTERM` each end `llamafile --server` with exit code 0
+      (`tests/test_server.py::TestServerShutdown`). Repeat it on Linux with
+      `--gpu nvidia`: there the handler runs on a thread of the CUDA driver,
+      which is where v1.2.0 kept running (see "Signal handlers on GPU driver
+      threads" below). Start the
       server in the foreground of a script, or reset the disposition first
       (`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' ...`): a shell without job
       control starts `&` jobs with `SIGINT` ignored, so the server ignores it
@@ -347,6 +351,18 @@ to surface during your testing:
   (v1.2.0: the MoE cache's direct-I/O reader), and a `__unix__` branch is the
   one llamafile runs on Windows too (v1.2.0: the server's signal handling).
   Grep the upstream diff for new `#if` platform gates and decide each one.
+- **Signal handlers on GPU driver threads.** The patches under "Threading and
+  Signal Handling" block signals on the main thread and on every thread that
+  waits on a condition variable, so the kernel gives `SIGINT`/`SIGTERM` to the
+  first thread that leaves them unblocked. With a GPU module loaded that can
+  be a thread the driver created (CUDA on Linux; Vulkan's driver threads are
+  merely later in the list). Cosmopolitan gives such a thread a TLS block on
+  first use, so `errno` and atomics work there, but its `read()`/`write()`
+  return `EFAULT` without making the system call when the buffer is on that
+  thread's stack, which Cosmopolitan's memory map does not know (v1.2.0: the
+  byte `server_fd_waiter::wake()` writes to the self-pipe, so the server
+  ignored the first signal). Read what new code reachable from a signal
+  handler passes to system calls.
 - **`stbi_*` symbols.** `llamafile/image.cpp` calls the stb_image API and
   resolves it to whatever mtmd links: `mtmd-helper.cpp`'s
   `STB_IMAGE_IMPLEMENTATION` through v1.1.1, Wuffs' stb drop-in

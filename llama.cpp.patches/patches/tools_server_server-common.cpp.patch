@@ -1,0 +1,14 @@
+diff --git a/tools/server/server-common.cpp b/tools/server/server-common.cpp
+--- a/llama.cpp/tools/server/server-common.cpp
++++ b/llama.cpp/tools/server/server-common.cpp
+@@ -2361,7 +2361,9 @@ server_fd_waiter::~server_fd_waiter() {
+ 
+ void server_fd_waiter::wake() {
+ #ifndef _WIN32
+-    char c = 1;
++    // static: a signal can run this on a thread a GPU driver created, and
++    // cosmo's write() fails with EFAULT for a buffer on such a thread's stack
++    static const char c = 1;
+     (void) !write((int) wake_fd[1], &c, 1);
+ #endif
+ }

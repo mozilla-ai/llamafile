@@ -128,6 +128,7 @@ Cosmopolitan libc has specific behaviors with condition variables and signals th
 | Patch | Description |
 |-------|-------------|
 | `common_log.cpp.patch` | Adds `#include <csignal>`; blocks `SIGINT`/`SIGTERM` on logger thread via `pthread_sigmask` to prevent `EINTR` exceptions; replaces the untimed `cv.wait()` calls with `wait_for(30s)` loops (the worker's `cv_new` wait, plus the queue-full `cv_full` waits in `add()` and in `add_json()`, new upstream in b11100) to work around XNU futex timeout bug (~72 minute expiry). The `add*()` waits run on the logging caller's thread, so the signal mask does not cover them |
+| `tools_server_server-common.cpp.patch` | Makes the byte that `server_fd_waiter::wake()` writes to the self-pipe `static`. The signal handler calls `wake()`, and with the masks in this table the kernel hands `SIGINT`/`SIGTERM` to the first thread that does not block them, which with a GPU module loaded can be a thread the driver created (the CUDA driver's, on Linux). Cosmopolitan's `write()` checks the buffer against its own memory map and returns `EFAULT`, without making the system call, for a buffer on the stack of a thread it did not create, so the watcher thread was never woken and the server kept running until a second signal. Can be dropped once `write()` accepts such buffers |
 | `tools_server_server-models.cpp.patch` | Adds `#include <csignal>`; blocks signals via `pthread_sigmask` on `server_monitor`'s thread (b11100 replaced the per-model `stopping_thread` this used to cover with one monitor thread watching every child); replaces untimed `cv.wait()` with `wait_for(30s)` loops on every model-lifecycle wait (the reload-drain wait, `unload_all`, the `is_reloading` guards in `load` and in `spawn` (new in v1.2.0), and the generic `wait()` predicate helper) to work around the XNU futex timeout bug |
 | `tools_server_server-models-sched.cpp.patch` | Same `wait_for(30s)` treatment for the two waits in `server_models_sched::make_room()` (the memory-measurement wait and the LRU-unload wait). v0.8.0 moved the LRU eviction out of `server_models::unload_lru()` into this new scheduler |
 | `tools_server_server-queue.cpp.patch` | Adds missing includes (`<cerrno>`, `<system_error>`, `<csignal>`); blocks `SIGINT`/`SIGTERM` on queue thread (the `yield_to_queue` worker thread is spawned after this, so it inherits the mask); replaces `wait()` with `wait_for(30s)` loops in five locations (`wait_until_no_sleep`, main loop, `recv`, plus `worker_loop` and `yield_to_queue`, both new upstream in b10441) |
@@ -140,7 +141,9 @@ writes to a self-pipe (`server_fd_waiter`) and a thread started by
 in `poll()`, whose `EINTR` upstream handles, and waits on no condition
 variable, so it needs no signal mask. cosmocc defines `__unix__`, so llamafile
 takes this path on every OS, Windows included, instead of upstream's
-`SetConsoleCtrlHandler` branch.
+`SetConsoleCtrlHandler` branch. The handler itself can run on a thread that a
+GPU driver created (see `tools_server_server-common.cpp.patch` above), so what
+it passes to system calls must not live on the stack.
 
 ### HTTPS / TLS Support
 
