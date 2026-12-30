@@ -178,8 +178,9 @@ versioned `gpulibs/<VERSION>/`, passes `--clean`, and `--minimize-size` for
 CUDA). **Run the scripts one at a time**, always with `--clean` — a stale
 `~/.cache/llamafile-{cuda,rocm,vulkan}-build` is the usual "first build fails"
 cause (leftover objects that reference symbols upstream removed, e.g. the b10052
-CUDA split-buffer removal). `cuda.sh`/`rocm.sh` share `build-functions.sh`;
-`vulkan.sh` is standalone.
+CUDA split-buffer removal). All three scripts share `build-functions.sh`.
+For Vulkan, `--clean` also removes the Shaderc build, which lives in the same
+directory, so a clean build downloads and builds Shaderc again.
 
 ### Verifying a GPU build actually succeeded (do not trust "Successfully built")
 

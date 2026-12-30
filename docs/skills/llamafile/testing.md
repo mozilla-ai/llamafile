@@ -89,8 +89,8 @@ real thing.
    / `register_device: registered device Vulkan0` / `load_tensors: layer N
    assigned to device Vulkan0`. That capability line also tells you which speed
    paths are live (`bf16: 0` / `int dot: 0` / `KHR_coopmat` vs coopmat2 = the
-   device or its driver lacks them; the module compiles its shaders at run
-   time — see building.md).
+   device or its driver lacks them, or the Vulkan headers the module was built
+   with do; the module compiles its shaders at run time — see building.md).
 4. **Cross-check VRAM**: `nvidia-smi --query-compute-apps=process_name,used_memory
    --format=csv,noheader` should show the llamafile/`.ape` process holding memory.
 5. **Confirm output**: one chat/completion returns sane text.
