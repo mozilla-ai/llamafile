@@ -73,17 +73,12 @@ The build compiles `src/model.cpp` and `src/agent.cpp` against llamafile's
 `llama.cpp/` (never agent.cpp's own `deps/llama.cpp`), so the submodule
 sits at an upstream commit written for that llama.cpp version. When a
 llama.cpp bump breaks them, fix agent.cpp upstream and move the submodule.
-The patches (`src_model.{cpp,h}.patch`) do the following, and all of it
-could go upstream:
+Upstream agent.cpp provides the sampling and the reasoning handling:
 
-- **Sampling**: `common_sampler` with the chat template's tool-call
-  grammar, its triggers and preserved tokens resolved by llama.cpp's
-  `common_sampling_add_*` helpers, as in llama-server. The template's
-  thinking tags become the sampler's reasoning-budget tags, so a lazy
-  tool-call grammar stays dormant inside `<think>`. A user GBNF replaces
-  the template's grammar, as `COMMON_GRAMMAR_TYPE_USER`; `common_sampler`
-  always starts at a rule named "root", so another
-  `ModelConfig::grammar_root` is refused. agentfile sets no user grammar.
+- **Sampling**: tool calls are sampled under the chat template's
+  tool-call grammar, set up as llama-server does. A lazy grammar stays
+  dormant inside a reasoning block. A response can hold several tool
+  calls when the template supports that, and the loop runs each of them.
 - **Reasoning round-trip**: replies are parsed with reasoning extraction,
   so `<think>` blocks land in `reasoning_content`. Re-renders then stay
   byte-stable and the KV prefix survives turns; on hybrid models
@@ -91,6 +86,11 @@ could go upstream:
   append-only token stream that never re-renders history. It bloats the
   context with old reasoning, fights the template's seams, and breaks as
   soon as context trimming edits history.
+- `ModelConfig::enable_thinking`, for `--think`.
+
+One patch is left (`src_model.cpp.patch`), for a behaviour that is
+agentfile's own:
+
 - **Parse failures** don't end the loop: on refusal the content is kept,
   the reasoning is split off, and `<tool_call>{json}</tool_call>` blocks
   are lifted out by a heuristic scan. The scan runs only when the parser
@@ -98,7 +98,6 @@ could go upstream:
   inside a reasoning block it never closed. A `<tool_call>` the scan
   can't lift rethrows the parse error (exit 2). Recovered arguments keep
   the model's key order, so the next prompt matches the KV cache.
-- `ModelConfig::enable_thinking`, for `--think`.
 
 ## CLI
 
