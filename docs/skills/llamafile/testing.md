@@ -89,10 +89,13 @@ real thing.
    / `register_device: registered device Vulkan0` / `load_tensors: layer N
    assigned to device Vulkan0`. That capability line also tells you which speed
    paths are live. `bf16: 0` / `int dot: 0` = the device or its driver lacks
-   them. `none` or `KHR_coopmat` where you expected coopmat2 can also mean the
-   Vulkan headers the module was built with predate `VK_KHR_cooperative_matrix`
-   / `VK_NV_cooperative_matrix2`: those two are the only capabilities compiled
-   in by header. The module compiles its shaders at run time — see building.md.
+   them, or `GGML_VK_DISABLE_BFLOAT16` / `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT`
+   is set in the environment. `none` or `KHR_coopmat` where you expected
+   coopmat2 can also mean that `GGML_VK_DISABLE_COOPMAT` /
+   `GGML_VK_DISABLE_COOPMAT2` is set, or that the Vulkan headers the module was
+   built with predate `VK_KHR_cooperative_matrix` / `VK_NV_cooperative_matrix2`:
+   those two are the only capabilities compiled in by header. The module
+   compiles its shaders at run time — see building.md.
 4. **Cross-check VRAM**: `nvidia-smi --query-compute-apps=process_name,used_memory
    --format=csv,noheader` should show the llamafile/`.ape` process holding memory.
 5. **Confirm output**: one chat/completion returns sane text.
