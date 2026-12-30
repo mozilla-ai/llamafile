@@ -1,0 +1,45 @@
+diff --git a/tools/mtmd/mtmd-subcontext.h b/tools/mtmd/mtmd-subcontext.h
+--- a/llama.cpp/tools/mtmd/mtmd-subcontext.h
++++ b/llama.cpp/tools/mtmd/mtmd-subcontext.h
+@@ -59,6 +59,13 @@ struct mtmd_backends {
+     // the reserve splits the graph in place, so the graph to allocate is built again after it
+     ggml_cgraph * alloc_graph(const std::function<ggml_cgraph * ()> & build);
+ 
++    int max_nodes;
++    ggml_backend_sched_eval_callback cb_eval;
++    void * cb_eval_user_data;
++
++    void reset_sched(int max_nodes);
++    void ensure_graph_capacity(int required_nodes);
++
+     // device nullptr means CPU
+     mtmd_backends(ggml_backend_dev_t device, int n_threads, int max_nodes,
+                   ggml_backend_sched_eval_callback cb_eval, void * cb_eval_user_data);
+@@ -151,6 +158,7 @@ struct mtmd_subctx_encode_params {
+     int n_threads = 1;
+     const mtmd_image_f32_batch * imgs = nullptr;
+     std::vector<float> * out_embd = nullptr;
++    std::vector<int32_t> * out_tokens = nullptr;
+ 
+     // for audio gen, imgs has exactly one entry: hidden state from backbone (GEN_CODE) or unused (GEN_WAV)
+     mtmd_subctx_gen_process gen_process = MTMD_SUBCTX_GEN_PROCESS_GEN_UNKNOWN;
+@@ -216,8 +224,8 @@ struct mtmd_subcontext {
+     void warmup(const mtmd_image_f32_batch & batch);
+ 
+     // TODO: remove encode_image() and always use batched version
+-    bool encode_image(int n_threads, const mtmd_image_f32 * img, std::vector<float> & out_vec);
+-    bool encode_batch(int n_threads, const mtmd_image_f32_batch * imgs, std::vector<float> & out_batch_embd);
++    bool encode_image(int n_threads, const mtmd_image_f32 * img, std::vector<float> & out_vec, std::vector<int32_t> * out_tokens = nullptr);
++    bool encode_batch(int n_threads, const mtmd_image_f32_batch * imgs, std::vector<float> & out_batch_embd, std::vector<int32_t> * out_tokens = nullptr);
+ 
+     // n_frames_max is the maximum number of encoder frames per encode() call, free the result with delete
+     mtmd_subctx_enc_state * enc_state_init(int32_t n_frames_max);
+@@ -226,6 +234,8 @@ struct mtmd_subcontext {
+     mtmd_subctx_gen_state * gen_state_init(uint32_t seed);
+ 
+ private:
++    void ensure_graph_capacity(int required_nodes);
++
+     struct support_info_op {
+         ggml_tensor * op;
+ 
