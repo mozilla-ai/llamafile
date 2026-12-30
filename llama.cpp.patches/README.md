@@ -46,6 +46,7 @@ The `GGML_CALL` macro (defined as `__attribute__((__ms_abi__))` when `GGML_MULTI
 | `ggml_include_ggml-backend.h.patch` | Defines the `GGML_CALL` macro; adds it to the five `get_proc_address` return typedefs (`ggml_backend_split_buffer_type_t`, `ggml_backend_set_n_threads_t`, `ggml_backend_dev_get_extra_bufts_t`, `ggml_backend_set_abort_callback_t`, `ggml_backend_get_features_t`) |
 | `ggml_include_ggml-cpu.h.patch` | Adds `GGML_CALL` to declarations of `ggml_backend_cpu_set_n_threads` and `ggml_backend_cpu_set_abort_callback` (returned via `get_proc_address`) |
 | `ggml_include_ggml-cuda.h.patch` | Adds `GGML_CALL` to the declaration of `ggml_backend_cuda_register_host_buffer` (upstream removed the row-split multi-GPU buffer in b10052, so the former `ggml_backend_cuda_split_buffer_type` annotation is gone) |
+| `src_llama-moe-cache.cpp.patch` | Adds `GGML_CALL` to the two pointers through which the MoE cache (new in v1.2.0) calls `ggml_backend_register_host_buffer` and `ggml_backend_unregister_host_buffer`, which it gets from the CUDA module's `get_proc_address` to page-lock mmap'd experts in place. The module side was already annotated (rows above and below), but v1.1.1 had no host code that called them. A host that casts a `get_proc_address` result to a plain function pointer passes its arguments in the wrong registers; the cast is to `void *`, so nothing warns. Also selects the Windows-only rule that divides the pin budget among GPUs with `IsWindows()` instead of `_WIN32` |
 | `ggml_src_ggml-backend-impl.h.patch` | Adds `GGML_CALL` to all 49+ function pointers across the five interface structs (`ggml_backend_buffer_type_i`, `ggml_backend_buffer_i`, `ggml_backend_i`, `ggml_backend_device_i`, `ggml_backend_reg_i`), including the optional `alloc_buffer_n`/`get_alloc_size_n` buffer-type members added in v0.8.0 and the `set_tensor_n`/`get_tensor_n`/`cpy_tensor_n` buffer members added in v1.1.1; also adds `free_struct` callback (see Cross-Module Memory below) |
 | `ggml_src_ggml-backend.cpp.patch` | Adds `GGML_CALL` to CPU buffer, buffer type, and multi-buffer callback implementations; also adds `free_struct` support (see Cross-Module Memory below) and the named graph-optimize callbacks (see Graph-optimize allocation dependencies below) |
 | `ggml_src_ggml-cpu_ggml-cpu.cpp.patch` | Adds `GGML_CALL` to all CPU backend, device, and registry callback implementations, plus `get_proc_address`-returned functions (`set_n_threads`, `set_abort_callback`, `get_extra_buffers_type`, `get_features`) |
@@ -263,13 +264,16 @@ Wuffs' license is appended to `llamafile-files/common/license.cpp`, and so is
 `licenses/LICENSE-shaderc` (Shaderc, glslang and SPIRV-Tools, which the Vulkan
 module links since v1.2.0), as upstream's generated list has it.
 
-**The MoE cache reads its experts through mmap** (no patch). v1.2.0's
+**The MoE cache reads its experts through mmap.** v1.2.0's
 `llama-moe-cache.cpp` can read the experts it uploads with direct I/O from a
 pool of worker threads, when they are larger than the available memory or
-`LLAMA_MOE_CACHE_DIRECT_IO=1` is set. The reader is compiled only under
-`__linux__`, `_WIN32` or `__APPLE__`, none of which cosmocc defines, so a
-llamafile logs *"direct I/O is not supported on this platform"* and reads
-through mmap. Enabling it would take a platform patch, and its workers wait on
+`LLAMA_MOE_CACHE_DIRECT_IO=1` is set. The reader and the available-memory
+probe are compiled only under `__linux__`, `_WIN32` or `__APPLE__`, none of
+which cosmocc defines, so a llamafile never switches to it on its own and reads
+through mmap; with `LLAMA_MOE_CACHE_DIRECT_IO=1` it logs *"direct I/O is not
+supported on this platform"*. Its other path, page-locking the mmap'd experts
+through the CUDA module, does run in a llamafile (see
+`src_llama-moe-cache.cpp.patch` under `GGML_CALL` above). Enabling direct I/O would take a platform patch, and its workers wait on
 untimed condition variables (`cv_work`, `cv_done`), which would then need the
 `wait_for(30s)` treatment described under Threading and Signal Handling.
 

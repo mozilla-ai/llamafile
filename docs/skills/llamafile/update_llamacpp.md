@@ -434,7 +434,13 @@ to surface during your testing:
 - **TinyBLAS vs ggml quant block formats / cuBLAS API** (`QK*` block sizes,
   strided-batched gemm). Diff ggml quant headers and cuBLAS call sites.
 - **`GGML_CALL` annotations** on any new/renamed backend callback (the
-  meta-backend / vulkan callback breakage).
+  meta-backend / vulkan callback breakage). Check the callers too: list the
+  host code that calls `ggml_backend_reg_get_proc_address` in the old and the
+  new tree, and give every new cast of its result the attribute (v1.2.0: the
+  MoE cache's `ggml_backend_register_host_buffer` pointers, annotated in the
+  module since long before but never called by the host until then). The
+  result is a `void *`, so a missing attribute compiles and passes arguments
+  in the wrong registers.
 - **Untimed `cv.wait()`** added upstream on server threads → needs the
   `wait_for(30s)` loop + widened sigmask treatment (the futex/EINTR family,
   hit in both #941 and #983). Only reproduces after a long run — your bug, not
