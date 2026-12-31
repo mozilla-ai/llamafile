@@ -143,9 +143,11 @@ agentfile's own:
   `4` `--max-iterations` reached.
   - Declining a confirmation is not an exit: the model gets
     `{"skipped": "declined by the user; do not retry this call"}` and
-    decides how to continue. Models do retry anyway, so declines in
-    three replies in a row end the run (exit 2). A reply with several
-    guarded calls asks about each one and counts once.
+    decides how to continue. Models do retry anyway, so the third reply
+    with a declined call ends the run (exit 2). An approved call starts
+    the count again, and so does the next prompt of a session; replies
+    that ask nothing leave it as it is. A reply with several guarded
+    calls asks about each one and counts once.
   - No answer at all (no terminal, or EOF at the prompt) ends the run
     (exit 2): every later guarded call would go unanswered too.
   - The confirmation discards anything typed before it appeared, so text
