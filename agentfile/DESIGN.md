@@ -93,11 +93,14 @@ agentfile's own:
 
 - **Parse failures** don't end the loop: on refusal the content is kept,
   the reasoning is split off, and `<tool_call>{json}</tool_call>` blocks
-  are lifted out by a heuristic scan. The scan runs only when the parser
-  failed, the template has no tool-call grammar, or the reply ended
-  inside a reasoning block it never closed. A `<tool_call>` the scan
-  can't lift rethrows the parse error (exit 2). Recovered arguments keep
-  the model's key order, so the next prompt matches the KV cache.
+  are lifted out by a heuristic scan. A reply that ends inside a
+  reasoning block it never closed, with nothing else, is taken as the
+  answer. The scan runs only when the parser failed, the reply was
+  sampled without a tool-call grammar (no tools offered, or a template
+  that gives none), or the reply was such an unclosed block. A
+  `<tool_call>` the scan can't lift rethrows the parse error (exit 2).
+  Recovered arguments keep the model's key order, so the next prompt
+  matches the KV cache.
 
 ## CLI
 
@@ -140,8 +143,9 @@ agentfile's own:
   `4` `--max-iterations` reached.
   - Declining a confirmation is not an exit: the model gets
     `{"skipped": "declined by the user; do not retry this call"}` and
-    decides how to continue. Models do retry anyway, so three declines
-    in a row end the run (exit 2).
+    decides how to continue. Models do retry anyway, so declines in
+    three replies in a row end the run (exit 2). A reply with several
+    guarded calls asks about each one and counts once.
   - No answer at all (no terminal, or EOF at the prompt) ends the run
     (exit 2): every later guarded call would go unanswered too.
   - The confirmation discards anything typed before it appeared, so text
@@ -352,7 +356,8 @@ which is one `zipalign` call.
   results (agent.cpp's ContextTrimmerCallback pattern).
 - No per-call token cap (deferred 2026-10-06). With greedy decoding, a
   model stuck repeating itself fills the whole context before the call
-  fails. `--max-iterations` caps calls, not tokens.
+  fails. `--max-iterations` caps model calls, not tokens, and not tool
+  executions: a reply can hold several tool calls.
 - Token usage in session files is zero until agent.cpp exposes per-call
   counts (upstream or local patch).
 - Trace field names: freeze them after the first real consumer.
