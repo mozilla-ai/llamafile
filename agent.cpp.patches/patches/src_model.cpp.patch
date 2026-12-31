@@ -1,170 +1,15 @@
 diff --git a/src/model.cpp b/src/model.cpp
 --- a/agent.cpp/src/model.cpp
 +++ b/agent.cpp/src/model.cpp
-@@ -1,10 +1,13 @@
+@@ -1,6 +1,7 @@
  #include "model.h"
  #include "chat.h"
  #include "error.h"
 +#include "log.h"
-+#include "sampling.h"
+ #include "sampling.h"
  #include "tool_call_id.h"
- #include <algorithm>
- #include <cstdio>
- #include <fstream>
-+#include <nlohmann/json.hpp>
- #include <sstream>
- 
- namespace agent_cpp {
-@@ -79,7 +82,7 @@ Model::create_with_weights(std::shared_ptr<ModelWeights> weights,
- Model::~Model()
- {
-     if (sampler_ != nullptr) {
--        llama_sampler_free(sampler_);
-+        common_sampler_free(sampler_);
-     }
-     if (ctx_ != nullptr) {
-         llama_free(ctx_);
-@@ -94,7 +97,6 @@ Model::Model(Model&& other) noexcept
-   : weights_(std::move(other.weights_))
-   , ctx_(other.ctx_)
-   , sampler_(other.sampler_)
--  , grammar_sampler_(other.grammar_sampler_)
-   , loras_(std::move(other.loras_))
-   , processed_tokens_(std::move(other.processed_tokens_))
-   , n_past_(other.n_past_)
-@@ -102,7 +104,6 @@ Model::Model(Model&& other) noexcept
- {
-     other.ctx_ = nullptr;
-     other.sampler_ = nullptr;
--    other.grammar_sampler_ = nullptr;
-     other.n_past_ = 0;
- }
- 
-@@ -111,7 +112,7 @@ Model::operator=(Model&& other) noexcept
- {
-     if (this != &other) {
-         if (sampler_ != nullptr) {
--            llama_sampler_free(sampler_);
-+            common_sampler_free(sampler_);
-         }
-         if (ctx_ != nullptr) {
-             llama_free(ctx_);
-@@ -123,7 +124,6 @@ Model::operator=(Model&& other) noexcept
-         weights_ = std::move(other.weights_);
-         ctx_ = other.ctx_;
-         sampler_ = other.sampler_;
--        grammar_sampler_ = other.grammar_sampler_;
-         loras_ = std::move(other.loras_);
-         processed_tokens_ = std::move(other.processed_tokens_);
-         n_past_ = other.n_past_;
-@@ -131,12 +131,67 @@ Model::operator=(Model&& other) noexcept
- 
-         other.ctx_ = nullptr;
-         other.sampler_ = nullptr;
--        other.grammar_sampler_ = nullptr;
-         other.n_past_ = 0;
-     }
-     return *this;
- }
- 
-+namespace {
-+
-+/// Builds a sampler from the ModelConfig settings. Its grammar is the user's
-+/// GBNF grammar or, for a turn rendered into chat, the chat template's
-+/// tool-call grammar, wired as llama-server's common_chat_session does.
-+common_sampler*
-+init_sampler(const llama_model* model,
-+             const ModelConfig& config,
-+             const common_chat_params* chat = nullptr)
-+{
-+    common_params_sampling sp;
-+    sp.temp = config.temp;
-+    sp.top_k = config.top_k;
-+    sp.top_p = config.top_p;
-+    sp.min_p = config.min_p;
-+    sp.seed = config.seed;
-+    // common_sampler starts every grammar at its "root" rule.
-+    if (!config.grammar.empty() && config.grammar_root != "root") {
-+        throw ModelError("the GBNF root rule must be named 'root', not '" +
-+                         config.grammar_root + "'");
-+    }
-+    try {
-+        if (!config.grammar.empty()) {
-+            sp.grammar = { COMMON_GRAMMAR_TYPE_USER, config.grammar };
-+        } else if (chat != nullptr) {
-+            const llama_vocab* vocab = llama_model_get_vocab(model);
-+            sp.generation_prompt = chat->generation_prompt;
-+            sp.grammar = { COMMON_GRAMMAR_TYPE_TOOL_CALLS, chat->grammar };
-+            sp.grammar_lazy = chat->grammar_lazy;
-+            common_sampling_add_preserved_tokens(
-+              sp, vocab, chat->preserved_tokens);
-+            common_sampling_add_grammar_triggers(
-+              sp, vocab, chat->grammar_triggers);
-+            // With the thinking tags, a lazy grammar stays dormant until the
-+            // reasoning block closes: a tool-call tag inside it triggers
-+            // nothing.
-+            if (!chat->thinking_end_tags.empty()) {
-+                sp.reasoning_budget_start =
-+                  common_tokenize(vocab, chat->thinking_start_tag, false, true);
-+                for (const std::string& tag : chat->thinking_end_tags) {
-+                    if (!tag.empty()) {
-+                        sp.reasoning_budget_end.push_back(
-+                          common_tokenize(vocab, tag, false, true));
-+                    }
-+                }
-+            }
-+        }
-+        return common_sampler_init(model, sp);
-+    } catch (const std::exception& e) {
-+        throw ModelError(std::string("failed to initialize sampler: ") +
-+                         e.what());
-+    }
-+}
-+
-+} // namespace
-+
- void
- Model::initialize_context(const ModelConfig& model_config)
- {
-@@ -174,36 +229,7 @@ Model::initialize_context(const ModelConfig& model_config)
-         }
-     }
- 
--    sampler_ = llama_sampler_chain_init(llama_sampler_chain_default_params());
--
--    if (!model_config.grammar.empty()) {
--        llama_sampler* grammar_sampler =
--          llama_sampler_init_grammar(weights_->get_vocab(),
--                                     model_config.grammar.c_str(),
--                                     model_config.grammar_root.c_str());
--        if (grammar_sampler == nullptr) {
--            llama_sampler_free(sampler_);
--            sampler_ = nullptr;
--            throw ModelError("failed to parse GBNF grammar (root rule '" +
--                             model_config.grammar_root + "')");
--        }
--        // Add grammar before the rest of the sampler chain
--        llama_sampler_chain_add(sampler_, grammar_sampler);
--        // Keep a non-owning reference so we can reset this sampler between
--        // turns
--        grammar_sampler_ = grammar_sampler;
--    }
--
--    llama_sampler_chain_add(sampler_,
--                            llama_sampler_init_top_k(model_config.top_k));
--    llama_sampler_chain_add(sampler_,
--                            llama_sampler_init_top_p(model_config.top_p, 1));
--    llama_sampler_chain_add(sampler_,
--                            llama_sampler_init_min_p(model_config.min_p, 1));
--    llama_sampler_chain_add(sampler_,
--                            llama_sampler_init_temp(model_config.temp));
--    llama_sampler_chain_add(sampler_,
--                            llama_sampler_init_dist(model_config.seed));
-+    sampler_ = init_sampler(weights_->get_model(), model_config);
- }
- 
- std::vector<llama_token>
-@@ -281,6 +307,49 @@ parse_with_parser(const common_peg_arena& parser,
+ #include "turn_sampler.h"
+@@ -336,6 +337,49 @@ parse_with_parser(const common_peg_arena& parser,
      }
  }
  
@@ -213,33 +58,10 @@ diff --git a/src/model.cpp b/src/model.cpp
 +
  }
  
- common_chat_msg
-@@ -293,11 +362,21 @@ Model::generate(const std::vector<common_chat_msg>& messages,
-     inputs.tools = tools;
-     inputs.tool_choice = COMMON_CHAT_TOOL_CHOICE_AUTO;
-     inputs.add_generation_prompt = true;
--    inputs.enable_thinking = false;
-+    inputs.enable_thinking = config_.enable_thinking;
-+    // Reasoning the model writes with thinking off is still extracted into
-+    // reasoning_content.
-+    inputs.reasoning_format = COMMON_REASONING_FORMAT_AUTO;
- 
-     auto params =
-       common_chat_templates_apply(weights_->get_templates(), inputs);
- 
-+    // A sampler for this turn's grammar. The old one stays the live one, for
-+    // ~Model, if init throws.
-+    common_sampler* sampler =
-+      init_sampler(weights_->get_model(), config_, &params);
-+    common_sampler_free(sampler_);
-+    sampler_ = sampler;
-+
-     // Tokenize the prompt
-     std::vector<llama_token> prompt_tokens = tokenize(params.prompt.str());
-     if (prompt_tokens.empty()) {
-@@ -307,11 +386,111 @@ Model::generate(const std::vector<common_chat_msg>& messages,
-     common_chat_input response;
-     generate_from_tokens(prompt_tokens, callback, &response);
+ common_chat_params
+@@ -390,11 +434,111 @@ Model::generate(const std::vector<common_chat_msg>& messages,
+     generate_from_tokens(
+       prompt_tokens, callback, &response, turn_sampler.get());
  
 -    return parse_with_parser(params.parser,
 -                             params,
@@ -354,24 +176,3 @@ diff --git a/src/model.cpp b/src/model.cpp
  }
  
  common_chat_msg
-@@ -392,15 +571,14 @@ Model::generate_from_tokens(const std::vector<llama_token>& all_tokens,
-         i += batch_size;
-     }
- 
--    // Reset the grammar sampler before each turn so a finished grammar does
--    // not force EOS on the next call.
--    if (grammar_sampler_ != nullptr) {
--        llama_sampler_reset(grammar_sampler_);
--    }
-+    // This resets the chain but not the grammar; generate() builds a new
-+    // sampler for each turn.
-+    common_sampler_reset(sampler_);
- 
-     llama_token new_token_id{};
-     while (true) {
--        new_token_id = llama_sampler_sample(sampler_, ctx_, -1);
-+        new_token_id = common_sampler_sample(sampler_, ctx_, -1);
-+        common_sampler_accept(sampler_, new_token_id, /* accept_grammar */ true);
- 
-         if (llama_vocab_is_eog(vocab, new_token_id)) {
-             break;
