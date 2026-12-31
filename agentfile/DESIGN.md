@@ -147,7 +147,8 @@ agentfile's own:
     with a declined call ends the run (exit 2). An approved call starts
     the count again, and so does the next prompt of a session; replies
     that ask nothing leave it as it is. A reply with several guarded
-    calls asks about each one and counts once.
+    calls asks about each one and counts once, at its first declined
+    call.
   - No answer at all (no terminal, or EOF at the prompt) ends the run
     (exit 2): every later guarded call would go unanswered too.
   - The confirmation discards anything typed before it appeared, so text
